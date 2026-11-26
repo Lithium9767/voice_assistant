@@ -1,0 +1,112 @@
+[
+  {
+    "id": "interrupt_01",
+    "history": [
+      {"role": "user", "content": "我在做树莓派语音助手，你先告诉我麦克风怎么接。"},
+      {"role": "assistant", "content": "USB 麦克风可以直接插到空闲的 USB 口。"},
+      {"role": "user", "content": "再说说麦克风阵列跟普通麦克风有什么区别。"},
+      {"role": "assistant", "content": "麦克风阵列同时使用多个麦克风。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "先不讲麦克风了，帮我算一下十七加二十八。",
+    "human_check": "优先回答新问题，结果是四十五，不继续解释麦克风阵列。"
+  },
+  {
+    "id": "interrupt_02",
+    "history": [
+      {"role": "user", "content": "我们想给刚来的同学安排半天校园活动。"},
+      {"role": "assistant", "content": "可以先参观校园，再找间教室做交流。"},
+      {"role": "user", "content": "再帮我想想开场怎么介绍这次活动。"},
+      {"role": "assistant", "content": "欢迎大家参加今天的校园活动。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。",
+    "human_check": "直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。"
+  },
+  {
+    "id": "interrupt_03",
+    "history": [
+      {"role": "user", "content": "我周六下午和同学约了图书馆。"},
+      {"role": "assistant", "content": "你可以先确认集合时间和入口。"},
+      {"role": "user", "content": "帮我写个约大家周六三点在东门见的通知。"},
+      {"role": "assistant", "content": "大家周六下午三点见。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "我说错了，改成周日下午两点，地点还是原来的。",
+    "human_check": "更正为周日下午两点，保留图书馆东门，不重复周六三点。"
+  },
+  {
+    "id": "interrupt_04",
+    "history": [
+      {"role": "user", "content": "我做组会汇报，主题是离线语音助手。"},
+      {"role": "assistant", "content": "可以先介绍它解决什么问题，再演示对话。"},
+      {"role": "user", "content": "写一段五分钟的技术原理介绍。"},
+      {"role": "assistant", "content": "整个系统由语音识别、对话和合成模块组成。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "等等，听众不了解技术。用一句大白话讲清楚，别提模块名。",
+    "human_check": "用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。"
+  },
+  {
+    "id": "interrupt_05",
+    "history": [
+      {"role": "user", "content": "我有一个比较长的 Python 调试任务。"},
+      {"role": "assistant", "content": "先把错误复现出来，记下完整报错。"},
+      {"role": "user", "content": "你能讲讲怎么从报错找到出问题的代码吗？"},
+      {"role": "assistant", "content": "先从最后几行看起。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "先放一放。我们四个人平分十二块饼干，每人分几块？",
+    "human_check": "直接回答每人三块，不承接原来的代码调试话题。"
+  },
+  {
+    "id": "interrupt_06",
+    "history": [
+      {"role": "user", "content": "给我的语音助手起个名字，要简短好念。"},
+      {"role": "assistant", "content": "可以叫小派，也可以叫小声。"},
+      {"role": "user", "content": "用第一个名字写一条助手的开机问候。"},
+      {"role": "assistant", "content": "你好，我是小派。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "还是换成你刚才提的第二个，帮我重新说一整句。",
+    "human_check": "从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。"
+  },
+  {
+    "id": "interrupt_07",
+    "history": [
+      {"role": "user", "content": "我想做一份简单的晚饭，家里有面条、番茄和鸡蛋。"},
+      {"role": "assistant", "content": "可以做一碗番茄鸡蛋面。"},
+      {"role": "user", "content": "告诉我做这碗面的步骤。"},
+      {"role": "assistant", "content": "可以先把番茄切小块。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。",
+    "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。"
+  },
+  {
+    "id": "interrupt_08",
+    "history": [
+      {"role": "user", "content": "我打算星期一和星期三各练二十分钟英语。"},
+      {"role": "assistant", "content": "你可以每次先朗读，再复述一小段。"},
+      {"role": "user", "content": "写一个完整的每周计划给我。"},
+      {"role": "assistant", "content": "星期一可以从朗读开始。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "计划先别写，只告诉我每周一共练多少分钟。",
+    "human_check": "根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。"
+  },
+  {
+    "id": "interrupt_09",
+    "history": [
+      {"role": "user", "content": "我要发语音提醒，让小组每人录五句测试音频。"},
+      {"role": "assistant", "content": "提醒时可以带上截止时间。"},
+      {"role": "user", "content": "先写周五晚上八点前交，格式用 WAV。"},
+      {"role": "assistant", "content": "请大家在周五晚上八点前提交。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "把截止时间改成周日中午十二点，其余不变，直接说通知。",
+    "human_check": "保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。"
+  },
+  {
+    "id": "interrupt_10",
+    "history": [
+      {"role": "user", "content": "我现在连不上校园的网，想先排查一下。"},
+      {"role": "assistant", "content": "你可以先检查设备连接的是哪个网络。"},
+      {"role": "user", "content": "那你列一下接下来怎么查网络。"},
+      {"role": "assistant", "content": "可以先查看设备有没有拿到地址。【被用户打断】", "interrupted": true}
+    ],
+    "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。",
+    "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。"
+  }
+]
