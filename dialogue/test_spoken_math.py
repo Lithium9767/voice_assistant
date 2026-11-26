@@ -47,6 +47,13 @@ class SpokenMathTests(unittest.TestCase):
         history.append(TurnMessage("user", "时间改成每天吧。"))
         self.assertIsNone(exact_math_reply(history, "这样每周一共练多少分钟？"))
 
+    def test_grouped_days_each_have_their_own_duration(self):
+        h = [TurnMessage("user", "星期二和星期六各读四十分钟，星期四读十二分钟。"),
+             TurnMessage("user", "请给我列个计划。")]
+        self.assertEqual(exact_math_reply(h, "只算这三天一共读多少分钟。"), "一共九十二分钟。")
+        self.assertIsNone(exact_math_reply(h, "只算这两天一共读多少分钟。"))
+        self.assertIsNone(exact_math_reply([], "周二到周四每天十五分钟，一共多少分钟？"))
+
     def test_ambiguous_or_unrelated_requests(self):
         prompts = ["别计算十加四。", "把‘三乘五’翻译成英语。", "请解释为什么一加一等于二。",
                    "第3组和第4组集合。", "周二或周三各练十五分钟，一共多少分钟？",

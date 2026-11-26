@@ -10,7 +10,9 @@ from llama_cpp import Llama
 
 from core.interfaces import Dialogue, TurnMessage
 from .exact_edit import CLOCK, DAY, exact_edit_reply
+from .ordered_choice import exact_choice_reply
 from .spoken_math import exact_math_reply
+from .turn_guidance import turn_guidance
 
 DEFAULT_SYSTEM_PROMPT = (
     "你是中文语音助手。只回答用户最新的请求。改口时以新要求为准，保留其余已知细节；"
@@ -246,12 +248,16 @@ class LocalLlamaDialogue(Dialogue):
 
     def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
         cancelled = self._begin_turn()
-        exact = exact_math_reply(history, text) or exact_edit_reply(history, text)
+        exact = (exact_math_reply(history, text) or exact_edit_reply(history, text)
+                 or exact_choice_reply(history, text))
         if exact is not None:
             return self._fixed_reply(exact, cancelled)
         details = _unchanged_details(history, text)
+        guidance = turn_guidance(history, text)
         if details:
             text += "\n成稿中请保留这些已知细节：" + "、".join(details) + "。"
+        if guidance:
+            text += "\n" + guidance
         messages = [{"role": "system", "content": self.system_prompt}]
         interrupted = False
         for msg in [*history[-6:], TurnMessage("user", text)]:

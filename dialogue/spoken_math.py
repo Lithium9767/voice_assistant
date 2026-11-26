@@ -223,7 +223,7 @@ def _weekly_total(text: str, history: Sequence[TurnMessage]) -> str | None:
         return None
     requested_unit = re.search(r"(?:多少|几)个?(秒钟|秒|分钟|小时)", text)
     target = requested_unit[1] if requested_unit else None
-    records = [text]
+    premise = text
     # Only accept a single clear premise. Do not add arbitrary past turns or
     # use model-authored timings as if they had been supplied by the user.
     if DURATION.search(text) is None and not SWITCH.search(text):
@@ -231,7 +231,7 @@ def _weekly_total(text: str, history: Sequence[TurnMessage]) -> str | None:
         # activity must not inherit another activity's schedule by accident.
         query = re.split(r"[,，。;；]", text.rstrip("。!?！？"))[-1]
         if not re.fullmatch(
-            r"(?:那|这么算|算一下|帮我算下|请问|请|就|只|告诉我|前面|刚才|这样|按这个计划|那么|这|我|们|的|每周|一周|每星期|每礼拜|练习|锻炼|运动|学习|练|做|用|要|需要|时间|总时长|总时间|一共|总共|合计|总计|加起来|合起来|是|为|有|得|会|几|多少|分钟|小时|秒钟|秒|多久|多长|呢|呀|啊|[?？。!！])+",
+            rf"(?:那|这么算|算一下|帮我算下|算|请问|请|就|只|告诉我|前面|刚才|这样|按这个计划|那么|这(?:{NUMBER}|几)?天|这|我|们|的|每周|一周|每星期|每礼拜|练习|锻炼|运动|学习|读书|阅读|读|练|做|用|要|需要|时间|总时长|总时间|一共|总共|合计|总计|加起来|合起来|是|为|有|得|会|几|多少|分钟|小时|秒钟|秒|多久|多长|呢|呀|啊|[?？。!！])+",
             query,
         ):
             return None
@@ -241,35 +241,40 @@ def _weekly_total(text: str, history: Sequence[TurnMessage]) -> str | None:
             if SWITCH.search(msg.content):
                 break
             if DURATION.search(msg.content):
-                records.append(msg.content)
+                premise = msg.content
                 break
             if not re.search(r"计划|安排|接着|继续|刚才|前面|再说|具体怎么", msg.content):
                 break
-    premise = records[-1]
     if re.search(r"或|可能|大约|有时|不一定|不确定|除外|除了|不练|不去|到星期|至星期|到周|至周|不到|至少|最多", premise):
         return None
     durations = list(DURATION.finditer(premise))
     if not durations:
         return None
-    days = {"日" if day == "天" else day for day in WEEKDAY.findall(premise)}
     freq = FREQUENCY.search(premise)
-    if len(durations) == 1:
-        if freq and not days:
-            count = _number(freq[1])
-        elif len(days) >= 2 and re.search(r"各|每次|每天|分别", premise) and not freq:
-            count = Fraction(len(days))
-        else:
-            return None
+    if freq and len(durations) == 1 and not WEEKDAY.search(premise):
+        count = _number(freq[1])
         if count <= 0 or count.denominator != 1:
             return None
         seconds = count * _duration_seconds(durations[0])
-    elif len(durations) == 2 and len(days) == 2 and not freq and not re.search(r"每次|各|分别.*各", premise):
-        chunks = WEEKDAY.split(premise)[2::2]
-        if len(chunks) != 2 or any(len(DURATION.findall(chunk)) != 1 for chunk in chunks):
-            return None
-        seconds = sum(_duration_seconds(d) for d in durations)
     else:
-        return None
+        if freq:
+            return None
+        seconds = Fraction()
+        seen_days: set[str] = set()
+        cursor = 0
+        for duration in durations:
+            group = premise[cursor:duration.start()]
+            days = [day.replace("天", "日") for day in WEEKDAY.findall(group)]
+            if (not days or any(day in seen_days for day in days) or len(set(days)) != len(days)
+                    or len(days) > 1 and not re.search(r"各|每次|每天|分别|都", group)):
+                return None
+            seen_days.update(days)
+            seconds += len(days) * _duration_seconds(duration)
+            cursor = duration.end()
+        requested_days = re.search(rf"这({NUMBER})天", text)
+        if (len(seen_days) < 2 or WEEKDAY.search(premise[cursor:])
+                or requested_days and _number(requested_days[1]) != len(seen_days)):
+            return None
     unit = target or durations[0]["unit"]
     return "一共" + _quantity(seconds / TIME_UNIT[unit], unit) + "。"
 
