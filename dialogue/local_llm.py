@@ -9,11 +9,69 @@ from typing import Iterator, Sequence
 from llama_cpp import Llama
 
 from core.interfaces import Dialogue, TurnMessage
+from .exact_edit import CLOCK, DAY, exact_edit_reply
+from .spoken_math import exact_math_reply
 
 DEFAULT_SYSTEM_PROMPT = (
-    "你是中文语音助手。参考前文，按用户最新的要求回答。用一两句口语，不用标题、列表或Markdown。"
+    "你是中文语音助手。只回答用户最新的请求。改口时以新要求为准，保留其余已知细节；"
+    "没有说过的信息不要猜。直接给出一两句可以朗读的最终答复。"
 )
 INTERRUPTED_MARKERS = ("【尚未出声即被用户打断】", "【被用户打断】")
+_TIME_CHANGE = re.compile(rf"(?:改|调|换|推迟|延后|提前|挪)(?:成|至|为|到|在)?\s*(?:{DAY}|{CLOCK})")
+_KEEP_OTHERS = re.compile(r"(?:其[余他它]|别的)(?:内容|要求|条件)?(?:都)?(?:保持)?(?:不变|照旧)")
+_EMOJI = re.compile(r"[\U0001f1e6-\U0001f1ff\U0001f300-\U0001faff\u2600-\u27bf\ufe0e\ufe0f\u200d]")
+_COPYABLE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9_-]{1,24}(?![A-Za-z0-9])"
+    r"|(?:每(?:人|位|组|队|桌|箱)[\u4e00-\u9fff]{0,3}?)?"
+    r"[零〇一二两三四五六七八九十百千万0-9]+(?:\.\d+)?(?:份|条|张|册|本|套|件|箱|台|页|段|句|封|瓶|包)"
+)
+
+
+def _unchanged_details(history: Sequence[TurnMessage], text: str) -> list[str]:
+    """Find exact strings worth copying when the user changes only a time."""
+    if not _KEEP_OTHERS.search(text) or not _TIME_CHANGE.search(text) or _COPYABLE.search(text):
+        return []
+    details: dict[str, None] = {}
+    for turn in [m for m in history[-6:] if m.role == "user"][-2:]:
+        if re.search(r"换个话题|另一个问题|先不说这个", turn.content):
+            details.clear()
+        for clause in re.split(r"[。！？；，,;]", turn.content):
+            if re.search(r"不要|不用|不必|可能|或者|还是用|取消|暂定|如果", clause):
+                continue
+            for match in _COPYABLE.finditer(clause):
+                details[match.group()] = None
+    return list(details)[:6]
+
+
+def _visible_chunks(deltas: Iterator[str]) -> Iterator[str]:
+    """Hide a model reasoning block even when the tag spans native token deltas."""
+    tag = "<think>"
+    pending = ""
+    for delta in deltas:
+        pending += delta
+        while pending:
+            if "<" not in pending:
+                if tag == "<think>":
+                    yield pending
+                pending = ""
+                break
+            index = pending.find(tag)
+            if index >= 0:
+                if tag == "<think>" and index:
+                    yield pending[:index]
+                pending = pending[index + len(tag):]
+                tag = "</think>" if tag == "<think>" else "<think>"
+                continue
+            # Retain only a suffix that might still grow into a tag.
+            keep = next((n for n in range(min(len(tag) - 1, len(pending)), 0, -1)
+                         if tag.startswith(pending[-n:])), 0)
+            cut = len(pending) - keep
+            if tag == "<think>" and cut:
+                yield pending[:cut]
+            pending = pending[cut:]
+            break
+    if tag == "<think>" and pending:
+        yield pending
 
 
 def _plain_chunks(deltas: Iterator[str]) -> Iterator[str]:
@@ -22,9 +80,9 @@ def _plain_chunks(deltas: Iterator[str]) -> Iterator[str]:
     prefix = ""
     in_label = after_label = False
     url_depth = 0
-    for delta in deltas:
+    for delta in _visible_chunks(deltas):
         output = []
-        for char in delta:
+        for char in _EMOJI.sub("", delta):
             if url_depth:
                 url_depth += (char == "(") - (char == ")")
                 continue
@@ -110,9 +168,9 @@ class LocalLlamaDialogue(Dialogue):
         n_threads: int = 4,
         n_batch: int = 128,
         max_tokens: int = 80,
-        temperature: float = 0.6,
+        temperature: float = 0.0,
         top_p: float = 0.9,
-        repeat_penalty: float = 1.18,
+        repeat_penalty: float = 1.02,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         warmup: bool = True,
     ):
@@ -123,6 +181,16 @@ class LocalLlamaDialogue(Dialogue):
             n_batch=n_batch,
             verbose=False,
         )
+        metadata = getattr(self._llm, "metadata", {})
+        if metadata.get("general.architecture") == "qwen3":
+            # Apply the model publisher's non-thinking branch before decoding the first token.
+            from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+
+            template = metadata["tokenizer.chat_template"]
+            self._llm.chat_handler = Jinja2ChatFormatter(
+                template="{% set enable_thinking = false %}" + template,
+                bos_token="", eos_token="<|im_end|>", stop_token_ids=[self._llm.token_eos()],
+            ).to_chat_handler()
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.top_p = top_p
@@ -147,11 +215,43 @@ class LocalLlamaDialogue(Dialogue):
                 temperature=0.0,
             )
 
-    def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
+    def _begin_turn(self) -> threading.Event:
         cancelled = threading.Event()
         with self._state_lock:
             self._cancel.set()
             self._cancel = cancelled
+        return cancelled
+
+    def _fixed_reply(self, text: str, cancelled: threading.Event) -> Iterator[str]:
+        with self._model_lock:
+            if cancelled.is_set():
+                return
+            if self._open_stream is not None:
+                self._open_stream.close()
+                self._open_stream = None
+        if not cancelled.is_set():
+            yield text
+
+    def stream_grounded(
+        self, history: Sequence[TurnMessage], text: str, reference: str
+    ) -> Iterator[str]:
+        """将调用方提供的参考答案转为口语，先校验事实再交给 TTS。"""
+        if not reference.strip():
+            return self.stream(history, text)
+        from .grounded_answer import grounded_messages, verified_stream
+
+        cancelled = self._begin_turn()
+        candidate = self._generate(grounded_messages(text, reference), cancelled)
+        return verified_stream(candidate, reference, cancelled.is_set)
+
+    def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
+        cancelled = self._begin_turn()
+        exact = exact_math_reply(history, text) or exact_edit_reply(history, text)
+        if exact is not None:
+            return self._fixed_reply(exact, cancelled)
+        details = _unchanged_details(history, text)
+        if details:
+            text += "\n成稿中请保留这些已知细节：" + "、".join(details) + "。"
         messages = [{"role": "system", "content": self.system_prompt}]
         interrupted = False
         for msg in [*history[-6:], TurnMessage("user", text)]:
