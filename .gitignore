@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Models & large data (do not commit to git)
+models/
+*.onnx
+*.gguf
+*.pt
+*.pth
+*.tar
+*.tar.bz2
+*.tar.gz
+*.zip
+
+# Runtime outputs & logs
+logs/
+outputs/
+*.jsonl
+*.wav
+*.npy
+*.csv
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+*.swp

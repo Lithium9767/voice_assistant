@@ -1,0 +1,25 @@
+# 面向树莓派 4 的轻量全双工语音交互系统统一配置
+audio:
+  sample_rate: 16000
+  channels: 1
+  dtype: int16
+  frame_ms: 20              # 每帧 20ms = 320 samples
+  preroll_sec: 0.8          # 打断预滚缓冲时长（秒）
+
+barge_in:
+  enabled: true             # B0/B1/B2 设为 false，B3/B4 设为 true
+  vad_threshold: 0.5        # VAD 判定为人声的概率阈值
+  trigger_frames: 6         # 连续 N 帧判定为有效打断（6 * 20ms = 120ms）
+
+streaming:
+  enabled: true             # B0 设为 false（整句串行），B2+ 设为 true（分句流式）
+  first_chunk_split_comma: true  # 首块遇逗号即切，压低首包出声延迟
+  min_first_chunk_chars: 4       # 首块最短字数，避免单字切分
+
+qa:
+  score_threshold: 0.65     # QA 命中分数阈值（低于阈值回退至对话模型）
+  margin_threshold: 0.10    # Top1 与 Top2 的最小间隔
+
+logging:
+  dir: logs
+  format: jsonl
