@@ -7,6 +7,7 @@ venv/
 
 # Models & large data (do not commit to git)
 models/
+vits-icefall-zh-aishell3/
 *.onnx
 *.gguf
 *.pt
