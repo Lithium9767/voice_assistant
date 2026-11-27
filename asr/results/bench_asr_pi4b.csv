@@ -1,0 +1,7 @@
+system,threads,size_mb,load_sec,utterances,total_audio_sec,total_infer_sec,rtf,cer
+WeNet-FP32 (attention),4,55.76,5.19,10,55.92,19.54,0.3494,0.3046
+WeNet-FP32 (ctc_greedy_search),4,55.76,0.53,10,55.92,5.03,0.09,0.2715
+WeNet-FP32 (ctc_prefix_beam_search),4,55.76,0.51,10,55.92,8.51,0.1523,0.2715
+WeNet-INT8 (ctc_greedy_search),4,21.3,0.92,10,55.92,6.07,0.1085,0.2715
+WeNet-INT8 (attention),4,21.3,1.01,10,55.92,28.36,0.5071,0.3113
+"Zipformer-zh-14M int8 (streaming, 2T)",2,77.57,2.87,10,55.92,8.3,0.1484,0.2384

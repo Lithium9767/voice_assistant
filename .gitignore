@@ -30,6 +30,8 @@ outputs/
 !qa/data/faq_emb.npy
 !qa/results/*.csv
 !qa/results/**/*.csv
+!asr/results/*.csv
+!asr/results/*.md
 qa/tests/_tmp/
 
 # OS / IDE
