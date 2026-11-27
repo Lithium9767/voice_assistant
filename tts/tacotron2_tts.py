@@ -105,20 +105,9 @@ class Tacotron2TTS(TTS):
         return self._sample_rate
 
     def _phoneme_text(self, sentence: str) -> str:
-        from pypinyin import Style, lazy_pinyin
+        from tts.prosody import text_to_tacotron_phonemes
 
-        tokens = lazy_pinyin(sentence.strip(), style=Style.TONE3)
-        output: list[str] = []
-        for token in tokens:
-            if token in {"，", ",", "、", "；", ";", "：", ":"}:
-                output.append("#1")
-            elif token in {"。", "！", "!", "？", "?", "…"}:
-                output.extend(["#3", "."])
-            else:
-                output.append(token)
-        if not output or output[-1] != ".":
-            output.extend(["#3", "."])
-        return " ".join(output)
+        return text_to_tacotron_phonemes(sentence)
 
     def _sequence(self, sentence: str) -> torch.Tensor:
         from tacotron2.text import text_to_sequence
