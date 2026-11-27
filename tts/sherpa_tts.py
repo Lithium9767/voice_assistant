@@ -48,30 +48,47 @@ class SherpaVitsTTS(TTS):
         self.default_sid = default_sid
         self.speed = speed
         self._cancel = threading.Event()
+        self._generation_lock = threading.Lock()
+        self._generation = 0
 
     @property
     def sample_rate(self) -> int:
         return self._sr
 
     def synth(self, sentence: str, sid: int = -1) -> Iterator[np.ndarray]:
-        self._cancel.clear()
+        # A cancelled worker may still be returning from sherpa's blocking
+        # ``generate`` call when the next turn starts.  A generation token
+        # prevents that stale worker from emitting audio after a new turn has
+        # reset the shared cancellation event.
+        with self._generation_lock:
+            self._generation += 1
+            generation = self._generation
+            self._cancel.clear()
+
+        def cancelled() -> bool:
+            with self._generation_lock:
+                stale = generation != self._generation
+            return stale or self._cancel.is_set()
+
         text = sentence.strip()
-        if not text or self._cancel.is_set():
+        if not text or cancelled():
             return
         spk = self.default_sid if sid < 0 else sid
         audio = self._tts.generate(text, sid=spk, speed=self.speed)
-        if self._cancel.is_set() or len(audio.samples) == 0:
+        if cancelled() or len(audio.samples) == 0:
             return
         samples = np.asarray(audio.samples, dtype=np.float32)
         # 按 100ms 切块送入播放队列，保证打断时句内也能立刻停播
         chunk_len = max(1, int(self._sr * 0.10))
         for i in range(0, len(samples), chunk_len):
-            if self._cancel.is_set():
+            if cancelled():
                 return
             yield samples[i : i + chunk_len]
 
     def cancel(self) -> None:
-        self._cancel.set()
+        with self._generation_lock:
+            self._generation += 1
+            self._cancel.set()
 
 
 class SoundDevicePlayer(Player):
