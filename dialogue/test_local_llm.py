@@ -88,6 +88,49 @@ class LocalDialogueTests(unittest.TestCase):
         reply = " ".join("".join(dialogue.stream([], "请朗读")).split())
         self.assertEqual(reply, "温度是 3.14°。 小派说你好!")
 
+    def test_topic_change_detaches_history_only_for_a_new_standalone_request(self):
+        h = [TurnMessage("user", "我要办一场画展。"),
+             TurnMessage("assistant", "我来介绍展馆。", interrupted=True)]
+        model, fake = self.make_dialogue([["当然可以。"], ["咱们接着聊。"]])
+        list(model.stream(h, "画展先放一放，给第一次参加马拉松的朋友一句鼓励。"))
+        first = fake.calls[0]["messages"]
+        self.assertEqual([m["role"] for m in first], ["system", "user"])
+        self.assertNotIn("画展", first[-1]["content"])
+        list(model.stream(h, "换个话题，不过刚才那条建议也记得保留。"))
+        self.assertIn(h[0].content, [m["content"] for m in fake.calls[1]["messages"]])
+
+    def test_requested_term_can_be_cancelled_and_never_loses_uncertainty(self):
+        model, _ = self.make_dialogue([["这种线段称为直径。"], ["我不确定，可能叫直径。"]])
+        prompt = "只说术语：过圆心并连接圆周的线段叫什么？"
+        old = model.stream([], prompt)
+        model.cancel()
+        self.assertEqual(list(old), [])
+        self.assertEqual("".join(model.stream([], prompt)), "直径。")
+        self.assertIn("不确定", "".join(model.stream([], prompt)))
+
+    def test_context_view_preserves_custom_instructions_and_multiline_requests(self):
+        history = [TurnMessage("user", "我们在聊书法。"), TurnMessage("assistant", "要从篆书说起吗？")]
+        model, fake = self.make_dialogue([["好。"], ["好。"]])
+        model.system_prompt = "请用粤语。"
+        list(model.stream(history, "只说一个术语，接下来讲什么？"))
+        self.assertEqual(fake.calls[-1]["messages"][0]["content"], "请用粤语。")
+        self.assertIn(history[1].content, [m["content"] for m in fake.calls[-1]["messages"]])
+        model.system_prompt = local_llm.DEFAULT_SYSTEM_PROMPT
+        list(model.stream(history, "只说一个术语。\n我指的是书法里的收笔。"))
+        self.assertIn("我指的是书法里的收笔", fake.calls[-1]["messages"][-1]["content"])
+
+    def test_grounded_short_source_needs_no_generated_tokens_and_can_be_superseded(self):
+        model, fake = self.make_dialogue([["不应发布这个猜测。"]])
+        pending = model.stream_grounded([], "傍晚见？", "傍晚不开门，请前往北侧。")
+        model.cancel()
+        self.assertEqual(list(pending), [])
+        self.assertEqual(list(model.stream_grounded([], "傍晚见？", "傍晚不开门，请前往北侧。")),
+                         ["傍晚不开门，请去北侧。"])
+        self.assertEqual(fake.calls, [])
+        source = "到达时间为 13:05，座位是 C-7。"
+        self.assertEqual(list(model.stream_grounded([], "什么时候到？", source)), [source])
+        self.assertEqual(len(fake.calls), 1)
+
     def test_interruption_markers_are_not_examples_of_assistant_speech(self):
         for spoken, marker in (
             ("已经播出的句子。", "【被用户打断】"),

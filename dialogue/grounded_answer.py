@@ -19,6 +19,7 @@ SPOKEN_FORMS = {
 }
 WRITTEN = re.compile("|".join(SPOKEN_FORMS))
 PROTECTED = re.compile(r'(“[^”]*”|「[^」]*」|《[^》]*》|"[^"]*"|`[^`]*`|https?://[^\s]+)')
+SHORT_SENTENCE = re.compile(r"[\u3400-\u9fff、]+(?:，[\u3400-\u9fff、]+)?[。！？]?")
 
 
 def _spoken_source(text: str) -> str:
@@ -39,6 +40,21 @@ def _signature(text: str) -> str:
     # point and ranges). Dropping punctuation wholesale can change a fact.
     body = _spoken_source(text).rstrip("。")
     return unicodedata.normalize("NFC", body)
+
+
+def ready_to_speak(reference: str) -> str | None:
+    """Read one short Chinese sentence directly when its spoken form is unambiguous."""
+    source = reference.strip()
+    if len(source) > 48 or not SHORT_SENTENCE.fullmatch(source):
+        return None
+    edits = list(WRITTEN.finditer(source))
+    if len(edits) > 1:
+        return None
+    if edits and source[:edits[0].start()].split("，")[-1] == "请":
+        source = _spoken_source(source)
+    # An isolated written verb can be part of an unquoted name. The literal
+    # source is already speakable; retain anything outside that polite instruction.
+    return source if source.endswith(("。", "！", "？")) else source + "。"
 
 
 def grounded_messages(question: str, reference: str) -> list[dict[str, str]]:

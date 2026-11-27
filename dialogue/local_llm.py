@@ -9,11 +9,16 @@ from typing import Iterator, Sequence
 from llama_cpp import Llama
 
 from core.interfaces import Dialogue, TurnMessage
+from .attribute_choice import attribute_choice_reply
+from .clarifying_question import clarifying_question
+from .context_view import record_messages, term_stream, TERM_ONLY
 from .exact_edit import CLOCK, DAY, exact_edit_reply
-from .literal_tasks import literal_reply
+from .literal_tasks import quantity_reply, verbatim_reply
+from .missing_facts import missing_fact_reply
 from .ordered_choice import exact_choice_reply
+from .record_lookup import record_lookup
 from .spoken_math import exact_math_reply
-from .turn_guidance import turn_guidance
+from .turn_guidance import evidence_request, standalone_request, translation_source, turn_guidance
 
 DEFAULT_SYSTEM_PROMPT = (
     "你是中文语音助手。只回答用户最新的请求。改口时以新要求为准，保留其余已知细节；"
@@ -241,18 +246,34 @@ class LocalLlamaDialogue(Dialogue):
         """将调用方提供的参考答案转为口语，先校验事实再交给 TTS。"""
         if not reference.strip():
             return self.stream(history, text)
-        from .grounded_answer import grounded_messages, verified_stream
+        from .grounded_answer import grounded_messages, ready_to_speak, verified_stream
 
         cancelled = self._begin_turn()
+        spoken = ready_to_speak(reference)
+        if spoken is not None:
+            return self._fixed_reply(spoken, cancelled)
         candidate = self._generate(grounded_messages(text, reference), cancelled)
         return verified_stream(candidate, reference, cancelled.is_set)
 
     def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
         cancelled = self._begin_turn()
-        exact = (literal_reply(history, text) or exact_math_reply(history, text) or exact_edit_reply(history, text)
-                 or exact_choice_reply(history, text))
+        fresh = standalone_request(text)
+        if fresh is not None:
+            history, text = (), fresh
+        exact = (verbatim_reply(text) or missing_fact_reply(history, text) or clarifying_question(text) or quantity_reply(history, text)
+                 or exact_math_reply(history, text) or exact_edit_reply(history, text)
+                 or attribute_choice_reply(history, text) or record_lookup(history, text) or exact_choice_reply(history, text))
         if exact is not None:
             return self._fixed_reply(exact, cancelled)
+        source = translation_source(text)
+        if source is not None:
+            return self._generate([{"role": "system", "content": "请把用户的英文直接翻译成自然的中文。只输出译文。"},
+                                   {"role": "user", "content": source}], cancelled)
+        evidence = evidence_request(history, text)
+        if evidence is not None:
+            return self._generate([{"role": "system", "content": self.system_prompt},
+                                   {"role": "user", "content": evidence}], cancelled)
+        user_question = text
         details = _unchanged_details(history, text)
         guidance = turn_guidance(history, text)
         if details:
@@ -274,7 +295,10 @@ class LocalLlamaDialogue(Dialogue):
                 content = "（刚才我打断了你的回答。）" + content
                 interrupted = False
             messages.append({"role": msg.role, "content": content})
-        return self._generate(messages, cancelled)
+        if self.system_prompt == DEFAULT_SYSTEM_PROMPT:
+            messages = record_messages(messages, user_question)
+        candidate = self._generate(messages, cancelled)
+        return term_stream(candidate, cancelled.is_set) if TERM_ONLY.search(user_question) else candidate
 
     def _fit_context(self, messages: list[dict[str, str]]) -> list[dict[str, str]] | None:
         """给 Qwen ChatML 边界和回答预留空间，超长时优先移除整轮旧对话。"""

@@ -1,7 +1,7 @@
 """A reference answer can only reach TTS after its facts have been checked."""
 
 import unittest
-from .grounded_answer import grounded_messages, verified_stream
+from .grounded_answer import grounded_messages, ready_to_speak, verified_stream
 
 
 class GroundedAnswerTests(unittest.TestCase):
@@ -42,6 +42,14 @@ class GroundedAnswerTests(unittest.TestCase):
     def test_soft_wrapped_negation_stays_in_one_clause(self):
         source = "整理时请勿\n拆封。"
         self.assertEqual(list(verified_stream(["整理时请拆封。"], source, lambda: False)), ["整理时请勿拆封。"])
+
+    def test_shortcut_preserves_the_reference_and_defers_complex_sources(self):
+        self.assertEqual(ready_to_speak("  南侧周五也不开放  "), "南侧周五也不开放。")
+        self.assertEqual(ready_to_speak("要从河边走吗？"), "要从河边走吗？")
+        self.assertEqual(ready_to_speak("今天去前往村集合。"), "今天去前往村集合。")
+        for text in ('请前往“前往村”。', "周日休息。周一开门。", "开放时间 10:20。", "请勿\n拆封。",
+                     "请于周六提交至北门。", "", "东门，西门，南门。"):
+            self.assertIsNone(ready_to_speak(text))
 
 
 if __name__ == "__main__":

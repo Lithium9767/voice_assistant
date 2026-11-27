@@ -7,15 +7,17 @@ import unicodedata
 from typing import Sequence
 
 from core.interfaces import TurnMessage
+from .measure_totals import measure_total
 from .spoken_math import NUMBER, _number, _quantity
 
 # Preserve the body exactly, including punctuation, leading zeroes and whitespace.
 READ = re.compile(
     r"(?:^|[，,。；;！!]\s*)(?:(?:就|只|直接|麻烦|请|帮我|替我|给我|你|再)\s*)*"
-    r"(?:把(?:下面|以下|引号里|冒号后)(?:的)?(?:这|那)?(?:句|句话|段|段话|话|内容|文字)?)?"
-    r"(?:(?:原样|原封不动地?|照着|照原文|照原样|逐字|一字不差地?|直接)\s*)?"
+    r"(?:把(?:下面|以下|引号里|冒号后|它|这条|这一段|这句|这段)(?:的)?(?:这|那)?(?:句|句话|段|段话|话|原话|原文|内容|文字)?)?"
+    r"(?:(?:原样|原封不动地?|照着|(?:按|照)(?:原话|原文|原样|文字)|逐字|一字不差地?|直接)\s*)?"
     r"(?:说|念|读|复述|朗读|照念|照读|转述)(?:出来|出|给我听|一遍|一下)?"
-    r"(?:(?:下面|以下|这里|这)(?:这|的|一)?(?:行|句|句话|段|段话|原文|原话|内容|文字))?"
+    r"(?:(?:下面|以下|这里|这)(?:这|的|一)?(?:行|句|句话|段|段话|原文|原话|内容|文字)"
+    r"|一(?:句|条)(?:[\u4e00-\u9fff]{0,5}(?:提示|提醒|通知))?)?"
     r"(?:[，,]\s*(?:不用|不要|无需)(?:解释|改字|改词|改动|补充))?"
     r"\s*(?:[：:]\s*|(?=[“「『\"]))"
 )
@@ -47,6 +49,9 @@ def _body(payload: str) -> str | None:
 
 
 def verbatim_reply(text: str) -> str | None:
+    text = text.strip()
+    if not text or len(text) > 400:
+        return None
     command = READ.search(text)
     if command and not EXAMPLE.search(text[:command.start()]):
         return _body(text[command.end():])
@@ -178,10 +183,15 @@ def _rate(text: str, query: str) -> str | None:
 
 
 def quantity_reply(history: Sequence[TurnMessage], text: str) -> str | None:
+    if len(text) > 400:
+        return None
     query = unicodedata.normalize("NFKC", text).replace(" ", "")
     if not re.search(r"多少|几", query) or BOUND.search(query) or META_MATH.search(query):
         return None
     try:
+        measured = measure_total(query)
+        if measured is not None:
+            return measured
         for premise in _premises(history, query):
             reply = _inventory(premise, query) or _balance(premise, query) or _rate(premise, query)
             if reply is not None:
