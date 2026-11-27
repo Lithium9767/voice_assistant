@@ -235,13 +235,18 @@ class OfflineRecordingPlayer(Player):
             if kind == "chunk":
                 if self._flush_event.is_set():
                     continue
-                self._recorded.append(payload)
-                dur = len(payload) / float(self.sample_rate)
-                end_t = time.perf_counter() + dur
-                while time.perf_counter() < end_t:
+                played = 0
+                step = max(1, int(self.sample_rate * 0.01))
+                while played < len(payload):
                     if self._flush_event.is_set() or self._stop_event.is_set():
                         break
-                    time.sleep(0.01)
+                    current = min(step, len(payload) - played)
+                    time.sleep(current / float(self.sample_rate))
+                    if self._flush_event.is_set() or self._stop_event.is_set():
+                        break
+                    played += current
+                if played:
+                    self._recorded.append(payload[:played].copy())
             elif kind == "end":
                 if not self._flush_event.is_set() and self._cb is not None:
                     self._cb(sid, stext)
