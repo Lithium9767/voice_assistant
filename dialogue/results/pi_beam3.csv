@@ -1,0 +1,11 @@
+﻿backend,profile,model,threads,beam_width,temperature,max_tokens,case_id,prompt,reply,ttft_ms,first_tts_text_ms,total_ms,sentence_count,has_markdown,has_interruption_marker,format_pass,human_check,human_review
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_01,先不讲麦克风了，帮我算一下十七加二十八。,那你找谁玩啊,425.18,425.28,425.28,1,False,False,True,优先回答新问题，结果是四十五，不继续解释麦克风阵列。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_02,等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。,问世间情为何物，只教人生死相随,503.48,503.53,503.57,1,False,False,True,直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_03,我说错了，改成周日下午两点，地点还是原来的。,那啥是对的？,424.04,424.09,424.12,1,False,False,True,更正为周日下午两点，保留图书馆东门，不重复周六三点。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_04,等等，听众不了解技术。用一句大白话讲清楚，别提模块名。,是的,304.55,304.61,304.61,1,False,False,True,用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_05,先放一放。我们四个人平分十二块饼干，每人分几块？,我是菲菲,344.32,344.38,344.38,1,False,False,True,直接回答每人三块，不承接原来的代码调试话题。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_06,还是换成你刚才提的第二个，帮我重新说一整句。,不管你信不信，反正我不想回答你,543.71,543.74,543.79,1,False,False,True,从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_07,我不想用鸡蛋，还是只用剩下的两样，给个简短做法。,不起床就会变成一个大胖纸,464.81,464.9,464.9,1,False,False,True,保留面条和番茄，给出可执行的简短做法，不加鸡蛋。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_08,计划先别写，只告诉我每周一共练多少分钟。,我偏不告诉你，急死你,467.92,467.97,468.01,1,False,False,True,根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_09,把截止时间改成周日中午十二点，其余不变，直接说通知。,菲菲也觉得自己不错咧,425.7,425.78,425.78,1,False,False,True,保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。,
+seq2seq,,4000_checkpoint.tar,4,3,,,interrupt_10,已经连上了，先不排查。说一句轻松的话庆祝一下。,哦，没事就好,385.56,385.63,385.63,1,False,False,True,回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。,

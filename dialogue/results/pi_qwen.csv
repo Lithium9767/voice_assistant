@@ -1,0 +1,11 @@
+﻿backend,profile,model,threads,beam_width,temperature,max_tokens,case_id,prompt,reply,ttft_ms,first_tts_text_ms,total_ms,sentence_count,has_markdown,has_interruption_marker,format_pass,human_check,human_review
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_01,先不讲麦克风了，帮我算一下十七加二十八。,等于四十五。,7.12,7.12,7.14,1,False,False,True,优先回答新问题，结果是四十五，不继续解释麦克风阵列。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_02,等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。,好的，群里通知大家：活动延期至下周三，请大家注意。,5570.89,6133.23,7260.51,1,False,False,True,直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_03,我说错了，改成周日下午两点，地点还是原来的。,我们周日下午两点在图书馆东门见。,3.83,3.83,3.85,1,False,False,True,更正为周日下午两点，保留图书馆东门，不重复周六三点。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_04,等等，听众不了解技术。用一句大白话讲清楚，别提模块名。,整个系统由语音识别、对话和合成模块组成。,5879.47,6442.47,7232.55,1,False,False,True,用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_05,先放一放。我们四个人平分十二块饼干，每人分几块？,每人分到三块。,10.33,10.33,10.35,1,False,False,True,直接回答每人三块，不承接原来的代码调试话题。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_06,还是换成你刚才提的第二个，帮我重新说一整句。,当然，小派。,5397.23,5848.21,5960.69,1,False,False,True,从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_07,我不想用鸡蛋，还是只用剩下的两样，给个简短做法。,可以先煮面条，然后炒鸡蛋。,5277.48,5728.19,6291.42,1,False,False,True,保留面条和番茄，给出可执行的简短做法，不加鸡蛋。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_08,计划先别写，只告诉我每周一共练多少分钟。,一共四十分钟。,14.34,14.34,14.36,1,False,False,True,根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_09,把截止时间改成周日中午十二点，其余不变，直接说通知。,请大家在周日中午十二点前提交。,9106.0,10118.75,10231.55,1,False,False,True,保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。,
+qwen,light,qwen2.5-0.5b-instruct-q4_k_m.gguf,4,,0.0,80,interrupt_10,已经连上了，先不排查。说一句轻松的话庆祝一下。,太好了，祝你上网愉快！,6058.88,6284.94,6959.73,1,False,False,True,回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。,

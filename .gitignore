@@ -33,6 +33,7 @@ outputs/
 !asr/results/*.csv
 !asr/results/*.md
 !tts/results/*.csv
+!dialogue/results/*.csv
 qa/tests/_tmp/
 
 # OS / IDE
