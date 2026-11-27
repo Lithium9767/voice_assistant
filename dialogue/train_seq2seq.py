@@ -18,6 +18,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .seq2seq import DEFAULT_CONFIG, EOS, PAD, SOS, SPECIAL_TOKENS, make_model, tokenize
+from .compact_seq2seq import share_equal_embedding
 
 QINGYUN_PATH = "chatbot/corpus/raw_data/qingyun.csv"
 MAX_TOKENS = 10
@@ -189,6 +190,7 @@ def main() -> None:
                           "batch_size": args.batch_size, "pair_count": len(pairs),
                           "max_tokens": MAX_TOKENS, "training_seconds": perf_counter() - training_started,
                           "en": cpu_tree(encoder.state_dict()), "de": cpu_tree(decoder.state_dict())}
+            share_equal_embedding(checkpoint)
             if step == args.steps:
                 save_torch(checkpoint, checkpoint_path)
             checkpoint.update({"en_opt": cpu_tree(optimizers[0].state_dict()),

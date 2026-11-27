@@ -161,10 +161,10 @@ def open_model(args: argparse.Namespace) -> Dialogue:
             beam_width=args.beam_width,
         )
 
-    from dialogue.local_llm import LocalLlamaDialogue
+    from dialogue.profiles import open_profile
 
-    return LocalLlamaDialogue(
-        str(args.model), n_threads=args.threads, temperature=args.temperature,
+    return open_profile(
+        str(args.model), getattr(args, "profile", None) or "quality", n_threads=args.threads, temperature=args.temperature,
         max_tokens=args.max_tokens, warmup=False,
     )
 
@@ -181,6 +181,7 @@ def main() -> None:
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="interruption case JSON")
     parser.add_argument("--validate-only", action="store_true", help="validate cases without loading a model")
     parser.add_argument("--backend", choices=("qwen", "seq2seq"), default="qwen")
+    parser.add_argument("--profile", choices=("quality", "light"), help="Qwen prompt and decoding preset")
     parser.add_argument("--model", type=Path, help="GGUF for Qwen, checkpoint archive for Seq2Seq")
     parser.add_argument("--voc", type=Path, help="optional external Seq2Seq vocabulary JSON")
     parser.add_argument("--threads", type=positive_int, default=4, help="CPU threads")
@@ -217,6 +218,7 @@ def main() -> None:
         row = measure_case(model, case)
         rows.append({
             "backend": args.backend,
+            "profile": args.profile or "",
             "model": args.model.name,
             "threads": args.threads,
             "beam_width": args.beam_width if args.backend == "seq2seq" else "",

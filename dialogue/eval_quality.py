@@ -194,6 +194,7 @@ def main() -> None:
     parser.add_argument("--source-revision", default="working-tree", help="source revision or candidate label")
     parser.add_argument("--label", default="holdout")
     parser.add_argument("--backend", choices=("qwen", "seq2seq"), default="qwen")
+    parser.add_argument("--profile", choices=("quality", "light"), help="Qwen preset of the chosen model")
     parser.add_argument("--model", type=Path)
     parser.add_argument("--voc", type=Path)
     parser.add_argument("--threads", type=positive_int, default=4)
@@ -248,6 +249,7 @@ def main() -> None:
     if args.responses is None:
         provenance.update({
             "backend": args.backend,
+            "profile": args.profile or "",
             "model": args.model.name,
             "threads": args.threads,
             "beam_width": args.beam_width if args.backend == "seq2seq" else "",

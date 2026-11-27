@@ -1,10 +1,43 @@
 # 成员 3 多轮对话
 
-课程 Seq2Seq 用于 B0 基线，Qwen2.5-0.5B-Instruct 用于离线多轮对话。两个实现都接受对话历史和本轮识别文本，逐块交给 `VoiceAssistantEngine`，并提供 `cancel()` 供用户插话时调用。
+课程 Seq2Seq 用于 B0 基线，本地 Qwen 提供轻量和质量两档多轮对话。两套后端都接受对话历史和本轮识别文本，逐块交给 `VoiceAssistantEngine`，并提供 `cancel()` 供用户插话时调用。
+
+## 在本机体验多轮对话
+
+Windows 双击本目录的 `start_chat.cmd`。质量档使用 Qwen2.5-1.5B-Instruct Q4_K_M，轻量档使用 Qwen2.5-0.5B-Instruct Q4_K_M。两款权重都放在项目的 `models/llm/` 下。Windows 独立演示包带有运行环境和两款权重，解压到空目录后使用包内启动文件即可。仓库源码也可用以下命令运行。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m dialogue.chat
+.\.venv\Scripts\python.exe -X utf8 -m dialogue.chat --profile light
+.\.venv\Scripts\python.exe -X utf8 -m dialogue.chat --question "把二十二张券平均分给四个人，每人分几张？"
+.\.venv\Scripts\python.exe -X utf8 -m dialogue.chat --question "几点集合？" --reference "集合时间为周四下午三点，地点在北门。"
+```
+
+逐轮输入中文即可连续对话，回复过程中按 Ctrl+C 会中断输出。文本演示只记录已在终端显示的部分。`/new` 清空当前历史，`/quit` 退出。两档均使用 Python 3.11、NumPy、`llama-cpp-python==0.3.19`、四个 CPU 线程、上下文 1024、最多 80 个输出 token 和温度 0。质量档的重复惩罚为 1.02，轻量档采用短提示和 1.18。小组总入口另有显式参数。
+
+本机还可运行 `outputs/dialogue/optimization/启动本机2B质量实验.cmd`。它使用 Qwen3.5-2B 和单独的 Windows CPU 运行环境。1.5B 适合日常演示；2B 适合手头有较长指令、愿意多等一会儿时作对照。两者在不同题组上的相对表现有变化。
+
+## 本轮改进
+
+- 对于含义唯一的算式、平分问题和部分可从用户原话推得的每周时长，使用有理数计算；复述数字、版本号、通知中的数字等仍进入对话模型。对明确逐字替换的要求，只有在可恢复的草稿中唯一命中旧词才直接替换。对于明确改动完整日期和时刻、要求沿用地点的约见，只有用户历史给出唯一可恢复地点时才直接确认。
+- 普通对话保留已播内容和最新要求。用户明确要求只改时间且其他不变时，将其在前文给出的数量、标识提示给模型。输出层过滤思考标记、表情和 Markdown，最多交出两句。推理流和可直接确定的答复共享取消机制。
+- 当前话语中明确提供要念的原文时，可保留否定、标点和编号里的零。有足够数据的库存扣减、整盒分装、余额与单位速度可以直接计算。从历史补充数量时只采用用户提供的前提。无法确定操作或单位的请求回到常规对话。
+- `LocalLlamaDialogue.stream_grounded(history, question, reference)` 接受调用方已经给出的标准答案。模型先提出口语改写，校验通过后整句交给合成；出现改日期、漏否定、删数字等变化时，改为朗读参考原文的口语版本。这个模式以一次额外等待换取来源一致性，普通闲聊保留流式输出。
+
+固定留出集在候选版本确定前已经封存。用同一模型路径、四个 CPU 线程运行下列命令可以复测内容、参考答案与取消行为。内容评测使用每题事先写好的可观察条件，全部通过才记严格通过；它与人工连贯性评分分别记录。
+
+```powershell
+python -m dialogue.eval_quality --model models/llm/qwen2.5-1.5b-instruct-q4_k_m.gguf --output outputs/dialogue/optimization/my_holdout.csv
+python -m dialogue.bench_grounded --model models/llm/qwen2.5-1.5b-instruct-q4_k_m.gguf --output outputs/dialogue/optimization/my_grounded.csv
+python -m dialogue.bench_cancel --model models/llm/qwen2.5-1.5b-instruct-q4_k_m.gguf --repeats 10 --output outputs/dialogue/optimization/my_cancel.csv
+python -m unittest discover -s dialogue -t .
+```
 
 ## 在树莓派上复测
 
 将 `D3-Seq2Seq.zip` 解压到一个空目录。在 `pi64` 的 Python 3.11 环境中进入该目录，准备 `torch==2.5.1`、`numpy==1.26.4` 和 `jieba==0.42.1`。包里自带基线测试所用的代码、十组用例、权重和词典。若使用小组仓库，可将包内的 `models/seq2seq/` 放在仓库的相同位置，并使用成员 3 分支的代码。
+
+同样的命令也可使用 `outputs/dialogue/optimization/D3-Seq2Seq-compact.zip`。精简版将编码器和解码器共享的词嵌入只保存一次，权重文件从 115,439,737 缩至 91,732,479 字节。30 个张量逐字节相同，词典相同，63 个输入的贪心和束宽 3 两种解码合计 126 对逐块输出一致。原始 D3 包可用于复核。
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -15,7 +48,7 @@ python -m dialogue.bench_dialogue --backend seq2seq --model models/seq2seq/4000_
 在小组仓库的 `pi64` 环境中使用已有的 `llama-cpp-python` 和 Qwen 模型复测同一组问题。`--threads 4` 控制推理线程数，`--temperature 0` 做确定性解码。依次单独运行三次命令，以免不同后端争抢 CPU。
 
 ```bash
-python -m dialogue.bench_dialogue --backend qwen --model ~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf --threads 4 --temperature 0 --output outputs/dialogue/pi_qwen.csv
+python -m dialogue.bench_dialogue --backend qwen --profile light --model ~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf --threads 4 --temperature 0 --output outputs/dialogue/pi_qwen.csv
 ```
 
 脚本在载入模型后用“你好”预热一次，再对每条用例测一次。`ttft_ms` 计到首个非空文本块，`first_tts_text_ms` 计到仓库分句器首次能交出文本，`total_ms` 计到最后一个文本块生成完毕。回复为空时，两项首块耗时留空。实际出声时间要在运行音频链路时测量。`format_pass` 检查一到两句、Markdown 和打断标记，语义连贯性由评阅者另行判断。
@@ -53,7 +86,22 @@ python -m dialogue.prepare_review --greedy outputs/dialogue/pi_greedy.csv --beam
 
 将 `blind_review.csv` 单独给评分人。每题独立给 A、B 两条回答打分，0 分表示答非所问或违背条件，1 分表示方向相关但遗漏关键信息，2 分表示自然连贯且满足本轮要求。写下一句理由，完成后用 `decoder_key.csv` 对回解码方法。两种方法可以同分。十题都是事先编写的情景题，结果仅反映这组用例。
 
-## 本机实测
+## 实测记录
+
+### 后续盲测与发布验收
+
+在 24 条预先封存的多轮题上，每题同时满足全部内容条件才计通过。初版 1.5B 为 11/24，加入指代、打断和已知事实处理后的 1.5B 为 12/24。对比逐题有 3 题转好、2 题退步。探索用 2B 为 16/24。另一次 32 题的诊断回放中，1.5B 和 2B 都是 25/32。两组题的历史、用途和模型运行环境见评测 CSV 与摘要。
+
+| 发布验收项目 | 条件和实测结果 |
+| --- | --- |
+| 首次 20 条专项题 | 首版新增规则通过 11/20；其中 16 个有确定答案的请求，1.5B 完整系统答对 11 个。根据失分修复后复测，原 20 题全部通过，16 个可答题的实际回复也全部通过。 |
+| 另行封存的 12 条新题 | 确定性规则满足 9/12 条预期；四条信息不足或不适用的请求均交回一般对话。独立核对其余八题的实际回复，数量题 4/4，逐字朗读 3/4。一次朗读保留了灰色和银色的限制，但改写了原句。 |
+| 生成中打断 | 1.5B 在 10 次暂停读取和 10 次并发读取场景中，取消后旧回复继续输出 0 次，新轮得到文本 20/20。 |
+| 给定标准答案 | 12 组含编号、日期、否定条件等的原始答案，校验后的播报文字均保留了给定内容。 |
+
+24 题确认阶段，1.5B 在本机首个文本块和首段可合成文本的中位耗时分别为 444 ms、753 ms；2B 分别为 529 ms、807 ms。真人评分表留在评测材料中，填写后才能汇报听感和主观连贯性。更新版在树莓派的实际出声与停播时间仍待现场测量。
+
+### 初版十组情景
 
 在 Windows 笔记本的 i9-13980HX 上，四种配置分别用 4 个 CPU 线程跑了相同的 10 组打断历史。每组耗时取中位数，单位为毫秒，首段指已可交给 TTS 的文本。训练使用 RTX 4080 Laptop 和 PyTorch 2.10.0+cu128。独立解压交接包后，又用小组指定的 PyTorch 2.5.1+cpu 验证了加载、两种解码、取消和下一轮恢复。
 

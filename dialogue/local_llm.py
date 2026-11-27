@@ -10,6 +10,7 @@ from llama_cpp import Llama
 
 from core.interfaces import Dialogue, TurnMessage
 from .exact_edit import CLOCK, DAY, exact_edit_reply
+from .literal_tasks import literal_reply
 from .ordered_choice import exact_choice_reply
 from .spoken_math import exact_math_reply
 from .turn_guidance import turn_guidance
@@ -248,7 +249,7 @@ class LocalLlamaDialogue(Dialogue):
 
     def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
         cancelled = self._begin_turn()
-        exact = (exact_math_reply(history, text) or exact_edit_reply(history, text)
+        exact = (literal_reply(history, text) or exact_math_reply(history, text) or exact_edit_reply(history, text)
                  or exact_choice_reply(history, text))
         if exact is not None:
             return self._fixed_reply(exact, cancelled)
