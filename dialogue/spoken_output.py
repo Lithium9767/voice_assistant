@@ -40,13 +40,55 @@ def _visible_chunks(deltas: Iterator[str]) -> Iterator[str]:
         yield pending
 
 
+def _inline_chunks(deltas: Iterator[str]) -> Iterator[str]:
+    """Remove inline Markdown without dropping symbols in literal values and code spans."""
+    marks = left = ""
+    code_ticks = 0
+
+    def finish(right: str) -> str:
+        nonlocal code_ticks
+        if marks.startswith("`"):
+            if not code_ticks:
+                code_ticks = len(marks)
+            elif len(marks) == code_ticks:
+                code_ticks = 0
+            else:
+                return marks  # Backticks of a different width inside a code span.
+            return ""
+        if code_ticks or marks == "~":
+            return marks
+        if marks.startswith("_") and left.isascii() and left.isalnum() and right.isascii() and right.isalnum():
+            return marks
+        if marks == "*" and left.isdecimal() and right.isdecimal():
+            return marks
+        return ""
+
+    for delta in deltas:
+        output = []
+        for char in delta:
+            if marks and char != marks[0]:
+                output.append(finish(char))
+                left, marks = marks[-1], ""
+            if char in "`*_~":
+                marks += char
+            else:
+                output.append(char)
+                left = char
+        if output:
+            yield "".join(output)
+    if marks:
+        tail = finish("")
+        if tail:
+            yield tail
+
+
 def _plain_chunks(deltas: Iterator[str]) -> Iterator[str]:
     """保留链接标题和普通数字，移除 Markdown 排版与链接地址。"""
     at_line_start = True
     prefix = ""
     in_label = after_label = False
     url_depth = 0
-    for delta in _visible_chunks(deltas):
+    for delta in _inline_chunks(_visible_chunks(deltas)):
         output = []
         for char in _EMOJI.sub("", delta):
             if url_depth:
@@ -69,15 +111,26 @@ def _plain_chunks(deltas: Iterator[str]) -> Iterator[str]:
                 prefix = ""
                 at_line_start = True
                 continue
-            if char in "*`_~":
-                continue
             if at_line_start:
+                if prefix.startswith(">"):
+                    if char.isspace():
+                        prefix = "> "
+                        continue
+                    if char.isdecimal() or char in "=+-−":
+                        output.append(prefix + char)
+                        prefix = ""
+                        at_line_start = False
+                        continue
+                    prefix = ""
                 if char.isspace():
                     if prefix.isdigit():
                         output.append(prefix + " ")
                     prefix = ""
                     continue
-                if not prefix and char in "#>•":
+                if not prefix and char == ">":
+                    prefix = char
+                    continue
+                if not prefix and char in "#•":
                     continue
                 if prefix.isdigit() and char in "、)）":
                     prefix = ""

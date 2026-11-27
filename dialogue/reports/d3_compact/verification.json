@@ -1,0 +1,31 @@
+{
+  "torch": "2.5.1+cpu",
+  "cpu_threads": 1,
+  "iteration": 4000,
+  "exact_tensors": 30,
+  "all_non_tensor_metadata_equal": true,
+  "shared_compact_embedding": true,
+  "changed_package_files": [
+    "models/seq2seq/4000_checkpoint.tar",
+    "SHA256SUMS"
+  ],
+  "cases_per_decode": 63,
+  "modes": [
+    "greedy",
+    "beam_3"
+  ],
+  "prediction_pairs_exact": 126,
+  "cancellation_checks": 4,
+  "original_weight_bytes": 115439737,
+  "compact_weight_bytes": 91732479,
+  "weight_reduction_percent": 20.536479565957432,
+  "original_pack_bytes": 107214396,
+  "compact_pack_bytes": 84943949,
+  "original_weight_sha256": "ef7204e87ac21bf9b0a162ad5d615ab72b4db79d44800521c67100b3f8acd7fd",
+  "compact_weight_sha256": "769be72154ed37437b169a9b42896395c6e50e6279e39370fd00091c8f938d88",
+  "original_zip_sha256": "939b0991a32b8f613485f891d4c474c2c83ca19b734f2f8a55ba773a6a23a04f",
+  "compact_zip_sha256": "88a5ae211ee60c88ba9b5dddc61b5657aeac625cb299a1c286eee77b3b03e9f1",
+  "vocab_sha256": "5465d8d7e75f4ee0ebbebcfccaedc24e76dc8791035ca4bbf4d54b4d50128a22",
+  "frozen_prompt_source_sha256": "03eaa4b9beaa1d373a15facb3afcf657ea2a92642461b5203f2b01124127adf6",
+  "source_and_original_artifacts_untouched": true
+}

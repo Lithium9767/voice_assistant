@@ -2,9 +2,19 @@
 
 课程 Seq2Seq 用于 B0 基线，本地 Qwen 提供轻量和质量两档多轮对话。两套后端都接受对话历史和本轮识别文本，逐块交给 `VoiceAssistantEngine`，并提供 `cancel()` 供用户插话时调用。
 
+## 成员 3 交接材料
+
+- 汇报和统稿材料见[两页首次汇报 PPT](reports/成员3-多轮对话-首次汇报.pptx)、[个人报告](reports/个人实践报告_成员3离线对话_桌面复测版.docx)和[小组报告章节](reports/小组报告插入章节_成员3离线对话_桌面复测版.docx)。
+- 三次桌面对照分别记录了[初始 0.5B 与增强版](reports/repeated_baseline/原版与现版多轮复核.txt)、[同一 4B 的多轮记忆改进](reports/round_generalization_1127/eval/成员3-4B本轮同模型对照.txt)和[已核实短答的文字准备耗时](reports/evidence_round_1127/成员3-4B本轮改进与验收.txt)。[D1 的九段录音](reports/d1_m1_audio/D1九段录音-4B对话实测.txt)另行记录。
+- 成员 5 从单独交付的 `D3-Seq2Seq-compact.zip` 取出 `models/seq2seq/4000_checkpoint.tar` 和 `models/seq2seq/voc.json`，配合本分支的代码和[十组打断用例](interruption_cases.json)上板复测。[D3 校验值](reports/d3_compact/verification.json)包含权重、词典和完整压缩包的 SHA-256。
+
 ## 在本机体验多轮对话
 
+对上游已经给出参考答案的请求，`stream_grounded` 可以直接返回含时间、数量或编号的可朗读短句。用同一份 4B 权重对 24 条独立参考各测两轮，10 条新增直接返回的参考从 3.34 秒降至 0.05 毫秒（本机完整文本就绪的中位耗时）。两版各 48 次均保留参考中的事实和否定条件。自由问答和整机出声耗时另行评估。
+
 **电脑演示优先用 4B 原生 CPU 档**。模型文件在 `models/llm/Qwen3.5-4B-Q4_K_M.gguf`、CPU 推理程序在下文所列目录时，双击 [start_chat_4b_native.cmd](start_chat_4b_native.cmd)。本轮独立新题上，它最能保住用户改口后的事实。权重为 2.74 GB。[4B 权重和校验值](local_4b_setup.md)
+
+原生后端按上下文余量保留较早的完整对话轮次。与原先只取最近六条消息的同一 4B 配置相比，4–9 轮对话的 12 个新场景从 0 个通过提高到 10 个，16 段 CrossWOZ 对话中只报正确值的答复从 7 条增加到 14 条。另测的 24 个常规场景两版都通过 14 个。电脑上长对话首段文字的中位耗时从 2.12 秒增加到 4.06 秒。流式清理也保留了 `MX_08`、`3~7` 等标识和区间。板端延迟仍需实测。
 
 使用 2B 独立包时，也可以把 4B 的 GGUF 放在解压后的 `models/llm/`，在该目录的上两级（包根目录）运行 `.\启动对话.cmd --model "models\llm\Qwen3.5-4B-Q4_K_M.gguf"`。本机 4B 回忆测试中，单个服务进程的峰值工作集约 4.90 GiB。
 

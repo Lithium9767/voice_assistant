@@ -1,7 +1,9 @@
 """A reference answer can only reach TTS after its facts have been checked."""
 
 import unittest
+from unittest.mock import patch
 from .grounded_answer import grounded_messages, ready_to_speak, verified_stream
+from .native_dialogue import NativeDialogue
 
 
 class GroundedAnswerTests(unittest.TestCase):
@@ -47,9 +49,25 @@ class GroundedAnswerTests(unittest.TestCase):
         self.assertEqual(ready_to_speak("  南侧周五也不开放  "), "南侧周五也不开放。")
         self.assertEqual(ready_to_speak("要从河边走吗？"), "要从河边走吗？")
         self.assertEqual(ready_to_speak("今天去前往村集合。"), "今天去前往村集合。")
-        for text in ('请前往“前往村”。', "周日休息。周一开门。", "开放时间 10:20。", "请勿\n拆封。",
+        for text in ('请前往“前往村”。', "周日休息。周一开门。", "请勿\n拆封。",
                      "请于周六提交至北门。", "", "东门，西门，南门。"):
             self.assertIsNone(ready_to_speak(text))
+
+    def test_short_references_keep_literal_values_and_skip_markup(self):
+        for text in ("开放时间 10:20。", "仅限 A-7/3，不含 B_2。", "温度为−3.50℃。", "湿度 45%～60%。"):
+            with self.subTest(text=text):
+                self.assertEqual(ready_to_speak(text), text)
+        for text in ("编号见 https://example.org/4。", "答复是 **3.4**。", "请于 9:30 集合。",
+                     "先到 3 号门。再到 5 号窗。", "1. 在东门集合。", "- 在 3 号门集合。", "A-12"):
+            self.assertIsNone(ready_to_speak(text))
+
+    def test_cancel_before_reading_a_direct_reference_drops_the_old_value(self):
+        model = NativeDialogue(0, "unused", 96)
+        with patch.object(model, "_deltas", side_effect=AssertionError("unexpected generation")):
+            old = model.stream_grounded([], "几号门？", "请到 12 号门。")
+            model.cancel()
+            self.assertEqual(list(old), [])
+            self.assertEqual(list(model.stream_grounded([], "新地点呢？", "请到 3 号门。")), ["请到 3 号门。"])
 
 
 if __name__ == "__main__":

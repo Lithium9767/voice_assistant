@@ -28,10 +28,24 @@ SYSTEM_PROMPT = (
 )
 
 
-def _messages(history: Sequence[TurnMessage], text: str) -> list[dict[str, str]]:
+def _messages(history: Sequence[TurnMessage], text: str, *, prompt_budget: int) -> list[dict[str, str]]:
+    # Keep short exchanges beyond the last three when the context has room.
+    # Character counts are a cheap estimate; the server applies its tokenizer
+    # and _generate retries by whole turns on an actual context overflow.
+    remaining = prompt_budget - len(SYSTEM_PROMPT) - len(text) - 32
+    start = len(history)
+    while start:
+        cost = len(history[start - 1].content) + 16
+        if cost > remaining and len(history) - start >= 6:
+            break
+        remaining -= cost
+        start -= 1
+    while 0 < start < len(history) and history[start].role == "assistant":
+        start += 1
+
     result = [{"role": "system", "content": SYSTEM_PROMPT}]
     interrupted = False
-    for turn in [*history[-6:], TurnMessage("user", text)]:
+    for turn in [*history[start:], TurnMessage("user", text)]:
         content = turn.content
         if turn.role == "assistant":
             interrupted = turn.interrupted or content.endswith(INTERRUPTED_MARKERS)
@@ -52,10 +66,11 @@ class _ContextExceeded(Exception):
 class NativeDialogue(Dialogue):
     """One active conversation turn using a locally owned server."""
 
-    def __init__(self, port: int, api_key: str, max_tokens: int):
+    def __init__(self, port: int, api_key: str, max_tokens: int, *, n_ctx: int = 2048):
         self._port = port
         self._headers = {"Content-Type": "application/json", "Authorization": "Bearer " + api_key}
         self._max_tokens = max_tokens
+        self._prompt_budget = n_ctx - max_tokens
         self._lock = threading.Lock()
         self._active = threading.Event()
         self._socket = None
@@ -95,7 +110,7 @@ class NativeDialogue(Dialogue):
         exact = explicit_reply(history, text)
         if exact is not None:
             return (part for part in (exact,) if not stop.is_set())
-        return self._generate(_messages(history, text), stop)
+        return self._generate(_messages(history, text, prompt_budget=self._prompt_budget), stop)
 
     def stream_grounded(self, history: Sequence[TurnMessage], text: str, reference: str) -> Iterator[str]:
         if not reference.strip():
@@ -227,7 +242,7 @@ def open_native_dialogue(model_path, *, executable, n_threads=4, n_ctx=2048, max
         ]
         process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        service = NativeDialogue(port, key, max_tokens)
+        service = NativeDialogue(port, key, max_tokens, n_ctx=n_ctx)
         try:
             _wait_for_model(process, port, service._headers, alias, time.monotonic() + startup_timeout)
             yield service

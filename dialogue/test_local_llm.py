@@ -129,6 +129,9 @@ class LocalDialogueTests(unittest.TestCase):
         self.assertEqual(fake.calls, [])
         source = "到达时间为 13:05，座位是 C-7。"
         self.assertEqual(list(model.stream_grounded([], "什么时候到？", source)), [source])
+        self.assertEqual(fake.calls, [])
+        source += "请从南门入场。"
+        self.assertEqual(list(model.stream_grounded([], "几点到，怎么进？", source)), [source])
         self.assertEqual(len(fake.calls), 1)
 
     def test_interruption_markers_are_not_examples_of_assistant_speech(self):

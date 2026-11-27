@@ -57,11 +57,27 @@ class NativeDialogueTests(unittest.TestCase):
     def test_roles_and_interruption_belong_to_the_correct_turn(self):
         turns = [TurnMessage("user", "原话"), TurnMessage("assistant", "先说【被用户打断】"),
                  TurnMessage("user", "改口"), TurnMessage("assistant", "那就这样")]
-        messages = _messages(turns, "最后一句")
+        messages = _messages(turns, "最后一句", prompt_budget=1952)
         self.assertIn("打断", messages[3]["content"])
         self.assertEqual(messages[2]["content"], "先说")
         self.assertEqual(messages[-1]["content"], "最后一句")
         self.assertEqual(messages[-2]["role"], "assistant")
+
+    def test_short_exchanges_keep_the_first_user_record_when_it_fits(self):
+        turns = [TurnMessage("user", "登记的联系人是小陈。"), TurnMessage("assistant", "明白。")]
+        for subject in ("车次", "住宿", "午饭", "回程"):
+            turns.extend([TurnMessage("user", subject + "晚些再订。"), TurnMessage("assistant", "好。")])
+        list(self.model.stream(turns, "还记得联系人的姓名吗？"))
+        messages = self.inputs[-1]["messages"]
+        self.assertEqual(messages[1]["content"], turns[0].content)
+        self.assertEqual(len(messages), len(turns) + 2)
+
+    def test_budget_boundary_never_keeps_an_orphan_assistant_reply(self):
+        turns = [TurnMessage("user", "旧资料" * 1000), TurnMessage("assistant", "旧答。")]
+        for number in range(3):
+            turns.extend([TurnMessage("user", f"资料{number}"), TurnMessage("assistant", "收到")])
+        messages = _messages(turns, "继续", prompt_budget=400)
+        self.assertEqual([m["content"] for m in messages[1:-1]], [t.content for t in turns[2:]])
 
     def test_native_stream_hides_private_fields_and_split_thinking_tags(self):
         self.assertEqual("".join(self.model.stream([], "聊聊我的安排")), "可以。")

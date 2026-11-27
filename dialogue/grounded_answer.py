@@ -20,6 +20,13 @@ SPOKEN_FORMS = {
 WRITTEN = re.compile("|".join(SPOKEN_FORMS))
 PROTECTED = re.compile(r'(“[^”]*”|「[^」]*」|《[^》]*》|"[^"]*"|`[^`]*`|https?://[^\s]+)')
 SHORT_SENTENCE = re.compile(r"[\u3400-\u9fff、]+(?:，[\u3400-\u9fff、]+)?[。！？]?")
+# Punctuation inside a value is literal. A period between sentences or the
+# colon and slashes in a URL do not meet these boundary conditions.
+SHORT_WITH_VALUE = re.compile(
+    r"(?:[\u3400-\u9fffA-Za-z0-9 ，、%％℃°]|(?<=[0-9])[.:：](?=[0-9])|"
+    r"(?<=[0-9%％])[~～](?=[0-9])|[+−–-](?=[0-9])|(?<=[A-Za-z0-9])-(?=[A-Za-z])|"
+    r"(?<=[A-Za-z0-9])[_/](?=[A-Za-z0-9]))+[。！？]?"
+)
 
 
 def _spoken_source(text: str) -> str:
@@ -45,8 +52,13 @@ def _signature(text: str) -> str:
 def ready_to_speak(reference: str) -> str | None:
     """Read one short Chinese sentence directly when its spoken form is unambiguous."""
     source = reference.strip()
-    if len(source) > 48 or not SHORT_SENTENCE.fullmatch(source):
+    if len(source) > 48:
         return None
+    if not SHORT_SENTENCE.fullmatch(source):
+        if (not any(c.isdecimal() for c in source) or not re.search(r"[\u3400-\u9fff]", source)
+                or source.count("，") > 1 or WRITTEN.search(source) or not SHORT_WITH_VALUE.fullmatch(source)):
+            return None
+        return source if source.endswith(("。", "！", "？")) else source + "。"
     edits = list(WRITTEN.finditer(source))
     if len(edits) > 1:
         return None
