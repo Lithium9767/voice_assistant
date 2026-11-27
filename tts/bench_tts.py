@@ -10,12 +10,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 import time
 from pathlib import Path
 from statistics import median
 from typing import Iterable
 
 import numpy as np
+
+if __package__ in (None, ""):
+    # Allow ``python tts/bench_tts.py`` from the repository root.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 DEFAULT_SENTENCES = (
@@ -41,10 +46,20 @@ DEFAULT_SENTENCES = (
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Benchmark sherpa-onnx VITS TTS")
     parser.add_argument(
-        "--model-dir",
-        required=True,
-        help="Directory containing the VITS .onnx model, lexicon.txt and tokens.txt",
+        "--backend",
+        choices=("sherpa_vits", "tacotron2"),
+        default="sherpa_vits",
+        help="TTS implementation to benchmark",
     )
+    parser.add_argument(
+        "--model-dir",
+        help="Directory containing the sherpa VITS .onnx model, lexicon.txt and tokens.txt",
+    )
+    parser.add_argument("--teacher-repo", help="Teacher Tacotron2 repository directory")
+    parser.add_argument("--checkpoint", help="Tacotron2 checkpoint path")
+    parser.add_argument("--tacotron-speaker-id", type=int, default=0)
+    parser.add_argument("--tacotron-speaker-num", type=int, default=1)
+    parser.add_argument("--griffin-lim-iters", type=int, default=50)
     parser.add_argument("--output", default="outputs/tts_benchmark.csv", help="CSV output path")
     parser.add_argument("--threads", type=int, default=4, help="Number of sherpa CPU threads")
     parser.add_argument("--sid", type=int, default=21, help="Default speaker ID")
@@ -61,7 +76,7 @@ def _parse_args() -> argparse.Namespace:
 def _load_sentences(path: Path | None) -> list[str]:
     if path is None:
         return list(DEFAULT_SENTENCES)
-    sentences = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+    sentences = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()]
     sentences = [line for line in sentences if line]
     if not sentences:
         raise ValueError(f"Sentence file is empty: {path}")
@@ -127,16 +142,33 @@ def main() -> None:
     if args.speed <= 0:
         raise ValueError("--speed must be greater than 0")
 
-    # Import after argument parsing so --help works without sherpa-onnx installed.
-    from tts.sherpa_tts import SherpaVitsTTS
-
     sentences = _load_sentences(args.sentence_file)
-    tts = SherpaVitsTTS(
-        model_dir=args.model_dir,
-        num_threads=args.threads,
-        default_sid=args.sid,
-        speed=args.speed,
-    )
+    if args.backend == "sherpa_vits":
+        if not args.model_dir:
+            raise ValueError("--model-dir is required for the sherpa_vits backend")
+        # Import after argument parsing so --help works without sherpa-onnx.
+        from tts.sherpa_tts import SherpaVitsTTS
+
+        tts = SherpaVitsTTS(
+            model_dir=args.model_dir,
+            num_threads=args.threads,
+            default_sid=args.sid,
+            speed=args.speed,
+        )
+    else:
+        if not args.teacher_repo or not args.checkpoint:
+            raise ValueError("--teacher-repo and --checkpoint are required for tacotron2")
+        if args.griffin_lim_iters < 1:
+            raise ValueError("--griffin-lim-iters must be at least 1")
+        from tts.tacotron2_tts import Tacotron2TTS
+
+        tts = Tacotron2TTS(
+            repo_dir=args.teacher_repo,
+            checkpoint_path=args.checkpoint,
+            speaker_id=args.tacotron_speaker_id,
+            speaker_num=args.tacotron_speaker_num,
+            griffin_lim_iters=args.griffin_lim_iters,
+        )
 
     rows: list[dict[str, object]] = []
     for repeat in range(1, args.repeats + 1):
