@@ -59,6 +59,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint", help="Tacotron2 checkpoint path")
     parser.add_argument("--tacotron-speaker-id", type=int, default=0)
     parser.add_argument("--tacotron-speaker-num", type=int, default=1)
+    parser.add_argument("--decoder-rnn-dim", type=int, default=1024)
+    parser.add_argument("--decoder-n-lstms", type=int, default=2)
+    parser.add_argument("--max-decoder-steps", type=int, default=1000)
     parser.add_argument("--griffin-lim-iters", type=int, default=50)
     parser.add_argument("--output", default="outputs/tts_benchmark.csv", help="CSV output path")
     parser.add_argument("--threads", type=int, default=4, help="Number of sherpa CPU threads")
@@ -167,6 +170,9 @@ def main() -> None:
             checkpoint_path=args.checkpoint,
             speaker_id=args.tacotron_speaker_id,
             speaker_num=args.tacotron_speaker_num,
+            decoder_rnn_dim=args.decoder_rnn_dim,
+            decoder_n_lstms=args.decoder_n_lstms,
+            max_decoder_steps=args.max_decoder_steps,
             griffin_lim_iters=args.griffin_lim_iters,
         )
 
