@@ -4,6 +4,20 @@
 
 ## 在本机体验多轮对话
 
+**电脑演示优先用 4B 原生 CPU 档**。模型文件在 `models/llm/Qwen3.5-4B-Q4_K_M.gguf`、CPU 推理程序在下文所列目录时，双击 [start_chat_4b_native.cmd](start_chat_4b_native.cmd)。本轮独立新题上，它最能保住用户改口后的事实。权重为 2.74 GB。[4B 权重和校验值](local_4b_setup.md)
+
+使用 2B 独立包时，也可以把 4B 的 GGUF 放在解压后的 `models/llm/`，在该目录的上两级（包根目录）运行 `.\启动对话.cmd --model "models\llm\Qwen3.5-4B-Q4_K_M.gguf"`。本机 4B 回忆测试中，单个服务进程的峰值工作集约 4.90 GiB。
+
+**2B 增强档**使用 Qwen3.5-2B Q4_K_M 和本机 CPU。Windows 独立包解压后双击 `启动对话.cmd`。在已有仓库里，把 GGUF 放在 `models/llm/`，将 b12651 的 Windows x64 CPU 归档解压到 `outputs/llama-b12651-cpu/`，再双击 [start_chat_2b.cmd](start_chat_2b.cmd)。两种入口都支持多轮、Ctrl+C 打断和 `/new` 清除对话。[固定修订的模型文件](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/blob/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf) · [Windows CPU 推理程序](https://github.com/ggml-org/llama.cpp/releases/download/b12651/llama-b12651-bin-win-cpu-x64.zip)
+
+树莓派上的文字试跑需要 64 位系统、项目的 Python 和 NumPy、上述 GGUF，以及本机 ARM64 版 `llama-server`。在仓库根目录运行下面的命令，把可执行文件路径替换为本机位置。权重占 1,280,835,840 字节，SHA-256 为 `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223`。服务只监听回环地址，默认 4 个 CPU 线程、2048 token 上下文，使用该模型原生聊天模板。[上游 CPU 构建说明](https://github.com/ggml-org/llama.cpp/blob/b12651/docs/build.md#cpu-build)
+
+```bash
+python3 -m dialogue.chat --native-server /path/to/llama-server --model models/llm/Qwen3.5-2B-Q4_K_M.gguf
+```
+
+Python 调用方通过 `with open_native_dialogue(model_path, executable=server_path) as model` 管理本地服务，该函数位于 `dialogue.native_dialogue`。对象提供 `stream(history, text)`、`stream_grounded(history, text, reference)` 和 `cancel()`。板端命令启动成员 3 的文字对话。板上首次响应、内存余量和同时运行音频模块时的体验需要实机测量。
+
 Windows 双击本目录的 `start_chat.cmd`。质量档使用 Qwen2.5-1.5B-Instruct Q4_K_M，轻量档使用 Qwen2.5-0.5B-Instruct Q4_K_M。两款权重都放在项目的 `models/llm/` 下。Windows 独立演示包带有运行环境和两款权重，解压到空目录后使用包内启动文件即可。仓库源码也可用以下命令运行。
 
 ```powershell
@@ -20,6 +34,21 @@ Windows 双击本目录的 `start_chat.cmd`。质量档使用 Qwen2.5-1.5B-Instr
 Windows 上可选用 4B 做文字对话。双击 `dialogue/start_chat_4b.cmd`，输入 `/new` 清空当前历史，输入 `/quit` 退出。权重占 2.74 GB。安装及复现方法见[本机 4B 说明](local_4b_setup.md)。
 
 ## 本轮改进
+
+### 独立的 32 对文字对话
+
+固定代码和候选后，用 32 个未参与开发的场景各测两次，每次只改一处事实或要求。两个变体都答对才算一个完整场景。仓库首版和上一交付版统一使用 1.5B 权重和温度 0。新档使用本机原生 CPU 推理，另记录了两位不参与开发的匿名 AI 评审按语义独立打分的结果。
+
+| 版本 | 符合全部词项的单条 | 两个变体都符合词项 | 语义满分单条 | 两个变体都获语义满分 |
+| --- | ---: | ---: | ---: | ---: |
+| 仓库首版 1.5B | 35/64 | 10/32 | 19/64 | 3/32 |
+| 上一交付版 1.5B | 29/64 | 9/32 | 16/64 | 2/32 |
+| 增强档 2B | 37/64 | 14/32 | 17/64 | 4/32 |
+| 桌面原生 4B | 54/64 | 23/32 | 41/64 | 15/32 |
+
+相对上一交付版，2B 的完整场景新增 9 对、失去 4 对，4B 新增 17 对、失去 3 对。2B 的词项增幅大于语义增幅，仍会在用户已说清时追问。另把同一份 1.5B 放入新入口，得到 27/64 条、7/32 对。同一提示和原生后端下换用 2B 才看到上述增益。之前用于开发的围巾例与这 64 条分开统计。所有分数均来自文字对话，未测板端音频链路。
+
+从 CrossWOZ 另取 32 段中文众包对话，追问用户在前几轮给出的一个值。按“只报正确值／回答包含正确值”，首版分别为 10/32、21/32，交付版为 14/32、17/32，2B 为 9/32、17/32。对已冻结的 4B 追加同题测量为 18/32、23/32。2B 在只给正确值的要求上有明显损失。这 32 段与之前的记忆题没有重复的对话编号或目标值，结尾的追问由本项目构造。[CrossWOZ 来源](https://aclanthology.org/2020.tacl-1.19/)
 
 - 对于含义唯一的算式、平分问题和部分可从用户原话推得的每周时长，使用有理数计算；复述数字、版本号、通知中的数字等仍进入对话模型。对明确逐字替换的要求，只有在可恢复的草稿中唯一命中旧词才直接替换。对于明确改动完整日期和时刻、要求沿用地点的约见，只有用户历史给出唯一可恢复地点时才直接确认。
 - 普通对话保留已播内容和最新要求。用户明确要求只改时间且其他不变时，将其在前文给出的数量、标识提示给模型。输出层过滤思考标记、表情和 Markdown，最多交出两句。推理流和可直接确定的答复共享取消机制。
