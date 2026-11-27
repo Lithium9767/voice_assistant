@@ -1,0 +1,56 @@
+{
+  "corpus": "C:\\Users\\yax17\\Desktop\\语音信息处理\\综合实践\\_pkg\\corpus\\qingyun.csv",
+  "sample_size": 300,
+  "backend": "bm25",
+  "router_params": {
+    "score_threshold": 0.7,
+    "margin_threshold": 0.0,
+    "cue_score_floor": 2.0,
+    "cmd_max_len": 14
+  },
+  "label_counts": {
+    "chat": 292,
+    "qa": 7,
+    "cmd": 1
+  },
+  "qa_rate": 0.023,
+  "chat_rate": 0.973,
+  "cmd_rate": 0.003,
+  "examples_misrouted_to_qa": [
+    {
+      "query": "你见过便便没",
+      "score": 0.986,
+      "matched": "可以按学院安排修改后参加二次答辩，或者延期毕业。"
+    },
+    {
+      "query": "吃自己吧,你就很好吃",
+      "score": 0.761,
+      "matched": "校门口周边有小吃街和餐饮商圈，学生消费比较集中的区域。"
+    },
+    {
+      "query": "睡觉吧，睡觉就不想了",
+      "score": 0.761,
+      "matched": "不建议长时间占座休息，闭馆前请及时离馆。"
+    },
+    {
+      "query": "留学啊,又不是交换生",
+      "score": 0.962,
+      "matched": "回校后提交成绩单和课程大纲，由学院进行学分认定和成绩转换。"
+    },
+    {
+      "query": "你看起来很好吃",
+      "score": 0.761,
+      "matched": "校门口周边有小吃街和餐饮商圈，学生消费比较集中的区域。"
+    },
+    {
+      "query": "你们和之间都怎么沟通的",
+      "score": 0.761,
+      "matched": "两个校区相距较远，坐班车大约半小时到一小时，视路况而定。"
+    },
+    {
+      "query": "那你唱首歌哄我睡觉",
+      "score": 0.761,
+      "matched": "不建议长时间占座休息，闭馆前请及时离馆。"
+    }
+  ]
+}

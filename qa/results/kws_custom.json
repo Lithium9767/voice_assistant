@@ -1,0 +1,45 @@
+{
+  "note": "TTS 合成语音（8k 上采样至 16k），仅验证链路",
+  "rows": [
+    {
+      "threshold": 0.2,
+      "pos_total": 6,
+      "pos_triggered": 2,
+      "wake_rate": 0.333,
+      "neg_total": 15,
+      "neg_false_alarms": 0,
+      "hard_neg_total": 2,
+      "hard_neg_false_alarms": 1
+    },
+    {
+      "threshold": 0.25,
+      "pos_total": 6,
+      "pos_triggered": 2,
+      "wake_rate": 0.333,
+      "neg_total": 15,
+      "neg_false_alarms": 0,
+      "hard_neg_total": 2,
+      "hard_neg_false_alarms": 1
+    },
+    {
+      "threshold": 0.3,
+      "pos_total": 6,
+      "pos_triggered": 2,
+      "wake_rate": 0.333,
+      "neg_total": 15,
+      "neg_false_alarms": 0,
+      "hard_neg_total": 2,
+      "hard_neg_false_alarms": 1
+    },
+    {
+      "threshold": 0.35,
+      "pos_total": 6,
+      "pos_triggered": 2,
+      "wake_rate": 0.333,
+      "neg_total": 15,
+      "neg_false_alarms": 0,
+      "hard_neg_total": 2,
+      "hard_neg_false_alarms": 1
+    }
+  ]
+}

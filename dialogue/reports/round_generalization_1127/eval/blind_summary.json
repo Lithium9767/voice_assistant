@@ -1,0 +1,42 @@
+{
+  "long": {
+    "different_answer_n": 24,
+    "panels": [
+      {
+        "old_full": 2,
+        "new_full": 20,
+        "new_better": 22,
+        "old_better": 0,
+        "equal": 2
+      },
+      {
+        "old_full": 2,
+        "new_full": 20,
+        "new_better": 22,
+        "old_better": 0,
+        "equal": 2
+      }
+    ],
+    "same_preference": 24
+  },
+  "public": {
+    "different_answer_n": 10,
+    "panels": [
+      {
+        "old_full": 1,
+        "new_full": 8,
+        "new_better": 8,
+        "old_better": 1,
+        "equal": 1
+      },
+      {
+        "old_full": 1,
+        "new_full": 8,
+        "new_better": 8,
+        "old_better": 1,
+        "equal": 1
+      }
+    ],
+    "same_preference": 10
+  }
+}

@@ -17,7 +17,7 @@ streaming:
   min_first_chunk_chars: 4       # 首块最短字数，避免单字切分
 
 qa:
-  score_threshold: 0.65     # QA 命中分数阈值（低于阈值回退至对话模型）
+  score_threshold: 0.65     # QA 可答置信度阈值（低于阈值回退至对话模型）
   margin_threshold: 0.10    # Top1 与 Top2 的最小间隔
 
 logging:

@@ -1,0 +1,94 @@
+[
+  {
+    "threshold": 0.2,
+    "keyword_recall": 0.875,
+    "keywords_found": 7,
+    "keywords_expected": 8,
+    "files_triggered": 4,
+    "files_total": 7,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "audio_seconds": 35.6,
+    "missed": [
+      "落实"
+    ],
+    "real_neg_files": 99,
+    "real_neg_seconds": 330.5,
+    "real_neg_false_alarms": 0,
+    "real_neg_fa_per_hour": 0.0
+  },
+  {
+    "threshold": 0.25,
+    "keyword_recall": 0.875,
+    "keywords_found": 7,
+    "keywords_expected": 8,
+    "files_triggered": 4,
+    "files_total": 7,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "audio_seconds": 35.6,
+    "missed": [
+      "落实"
+    ],
+    "real_neg_files": 99,
+    "real_neg_seconds": 330.5,
+    "real_neg_false_alarms": 0,
+    "real_neg_fa_per_hour": 0.0
+  },
+  {
+    "threshold": 0.3,
+    "keyword_recall": 0.875,
+    "keywords_found": 7,
+    "keywords_expected": 8,
+    "files_triggered": 4,
+    "files_total": 7,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "audio_seconds": 35.6,
+    "missed": [
+      "落实"
+    ],
+    "real_neg_files": 99,
+    "real_neg_seconds": 330.5,
+    "real_neg_false_alarms": 0,
+    "real_neg_fa_per_hour": 0.0
+  },
+  {
+    "threshold": 0.35,
+    "keyword_recall": 0.75,
+    "keywords_found": 6,
+    "keywords_expected": 8,
+    "files_triggered": 4,
+    "files_total": 7,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "audio_seconds": 35.6,
+    "missed": [
+      "法国",
+      "落实"
+    ],
+    "real_neg_files": 99,
+    "real_neg_seconds": 330.5,
+    "real_neg_false_alarms": 0,
+    "real_neg_fa_per_hour": 0.0
+  },
+  {
+    "threshold": 0.45,
+    "keyword_recall": 0.75,
+    "keywords_found": 6,
+    "keywords_expected": 8,
+    "files_triggered": 4,
+    "files_total": 7,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "audio_seconds": 35.6,
+    "missed": [
+      "法国",
+      "落实"
+    ],
+    "real_neg_files": 99,
+    "real_neg_seconds": 330.5,
+    "real_neg_false_alarms": 0,
+    "real_neg_fa_per_hour": 0.0
+  }
+]

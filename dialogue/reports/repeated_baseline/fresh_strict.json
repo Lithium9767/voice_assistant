@@ -1,0 +1,110 @@
+{
+  "2b": {
+    "overall": {
+      "pairs": 24,
+      "original": 2,
+      "enhanced": 4,
+      "gain": 2,
+      "loss": 0,
+      "two_sided_p": 0.5,
+      "original_items": 9,
+      "enhanced_items": 21
+    },
+    "by_group": {
+      "多轮改口": {
+        "pairs": 6,
+        "original": 1,
+        "enhanced": 1,
+        "gain": 0,
+        "loss": 0,
+        "two_sided_p": 1.0,
+        "original_items": 3,
+        "enhanced_items": 7
+      },
+      "日常明确任务": {
+        "pairs": 6,
+        "original": 1,
+        "enhanced": 1,
+        "gain": 0,
+        "loss": 0,
+        "two_sided_p": 1.0,
+        "original_items": 3,
+        "enhanced_items": 4
+      },
+      "筛选与证据推理": {
+        "pairs": 6,
+        "original": 0,
+        "enhanced": 0,
+        "gain": 0,
+        "loss": 0,
+        "two_sided_p": 1.0,
+        "original_items": 3,
+        "enhanced_items": 2
+      },
+      "缺信息与补充信息": {
+        "pairs": 6,
+        "original": 0,
+        "enhanced": 2,
+        "gain": 2,
+        "loss": 0,
+        "two_sided_p": 0.5,
+        "original_items": 0,
+        "enhanced_items": 8
+      }
+    }
+  },
+  "4b": {
+    "overall": {
+      "pairs": 24,
+      "original": 2,
+      "enhanced": 10,
+      "gain": 8,
+      "loss": 0,
+      "two_sided_p": 0.0078125,
+      "original_items": 9,
+      "enhanced_items": 30
+    },
+    "by_group": {
+      "多轮改口": {
+        "pairs": 6,
+        "original": 1,
+        "enhanced": 4,
+        "gain": 3,
+        "loss": 0,
+        "two_sided_p": 0.25,
+        "original_items": 3,
+        "enhanced_items": 10
+      },
+      "日常明确任务": {
+        "pairs": 6,
+        "original": 1,
+        "enhanced": 1,
+        "gain": 0,
+        "loss": 0,
+        "two_sided_p": 1.0,
+        "original_items": 3,
+        "enhanced_items": 6
+      },
+      "筛选与证据推理": {
+        "pairs": 6,
+        "original": 0,
+        "enhanced": 2,
+        "gain": 2,
+        "loss": 0,
+        "two_sided_p": 0.5,
+        "original_items": 3,
+        "enhanced_items": 6
+      },
+      "缺信息与补充信息": {
+        "pairs": 6,
+        "original": 0,
+        "enhanced": 3,
+        "gain": 3,
+        "loss": 0,
+        "two_sided_p": 0.25,
+        "original_items": 0,
+        "enhanced_items": 8
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+﻿strategy,accuracy,macro_f1,note
+rules_only,0.8167,0.8112,指令关键词 + 疑问句式（旧思路）
+score_only,0.9333,0.9341,指令关键词 + score>=0.65（dev 选参）
+score+margin,0.825,0.8223,"score>=0.65, margin>=0.05（dev 选参）"
+score+margin+cue,0.9333,0.9341,"score>=0.65, margin>=0.0, cue_floor=2.0"

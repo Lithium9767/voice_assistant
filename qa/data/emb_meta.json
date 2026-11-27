@@ -1,0 +1,9 @@
+{
+  "n_docs": 316,
+  "dim": 512,
+  "dtype": "float32",
+  "file": "faq_emb.npy",
+  "size_kb": 632.1,
+  "query_instruction": "为这个句子生成表示以用于检索相关文章：",
+  "model_name": "bge-small-zh-v1.5"
+}

@@ -1,0 +1,2 @@
+﻿backend,calib_key,tokenize,docs,top1,top3,mrr5,recall@cfg,false_accept@cfg,precision@cfg,f1@cfg,best_threshold,recall@best,false_accept@best,precision@best,f1@best,mean_ms,p50_ms,p95_ms,max_ms,index_kb,fit_s,calib_a,calib_b
+bge+instr,bge|word,word,316,0.0833,0.25,0.1678,0.0167,0.0,0.1667,0.0303,0.6,0.0333,0.0333,0.1667,0.0556,2.0873,1.9943,2.7591,3.0577,632.0,0.0008,24.4041,0.693

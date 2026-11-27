@@ -1,0 +1,97 @@
+{
+  "backend": "bge",
+  "dev_size": 45,
+  "test_size": 120,
+  "recommended": {
+    "strategy": "score_only",
+    "params": {
+      "score_threshold": 0.65,
+      "margin_threshold": 0.0,
+      "cue_score_floor": 2.0
+    },
+    "accuracy": 0.9333333333333333,
+    "macro_f1": 0.9340659340659342,
+    "per_class": {
+      "qa": {
+        "precision": 0.9736842105263158,
+        "recall": 0.925,
+        "f1": 0.9487179487179489
+      },
+      "chat": {
+        "precision": 0.8636363636363636,
+        "recall": 0.95,
+        "f1": 0.9047619047619048
+      },
+      "cmd": {
+        "precision": 0.9736842105263158,
+        "recall": 0.925,
+        "f1": 0.9487179487179489
+      }
+    }
+  },
+  "fused_params": {
+    "acc": 0.9111111111111111,
+    "score_threshold": 0.65,
+    "margin_threshold": 0.0,
+    "cue_score_floor": 2.0
+  },
+  "retrieval_params": {
+    "score_threshold": 0.65,
+    "margin_threshold": 0.0
+  },
+  "fused_metrics": {
+    "accuracy": 0.9333333333333333,
+    "macro_f1": 0.9340659340659342,
+    "per_class": {
+      "qa": {
+        "precision": 0.9736842105263158,
+        "recall": 0.925,
+        "f1": 0.9487179487179489
+      },
+      "chat": {
+        "precision": 0.8636363636363636,
+        "recall": 0.95,
+        "f1": 0.9047619047619048
+      },
+      "cmd": {
+        "precision": 0.9736842105263158,
+        "recall": 0.925,
+        "f1": 0.9487179487179489
+      }
+    },
+    "confusion": {
+      "qa": {
+        "qa": 37,
+        "chat": 3,
+        "cmd": 0
+      },
+      "chat": {
+        "qa": 1,
+        "chat": 38,
+        "cmd": 1
+      },
+      "cmd": {
+        "qa": 0,
+        "chat": 3,
+        "cmd": 37
+      }
+    }
+  },
+  "per_class": {
+    "qa": {
+      "precision": 0.9736842105263158,
+      "recall": 0.925,
+      "f1": 0.9487179487179489
+    },
+    "chat": {
+      "precision": 0.8636363636363636,
+      "recall": 0.95,
+      "f1": 0.9047619047619048
+    },
+    "cmd": {
+      "precision": 0.9736842105263158,
+      "recall": 0.925,
+      "f1": 0.9487179487179489
+    }
+  }
+}

@@ -40,7 +40,7 @@ def analyze_jsonl(path: str) -> dict:
             ttfa = play1 - ep
             ttfa_list.append(ttfa)
             print(
-                f"  Turn {tid}: TTFA(判停→首音)={ttfa:6.1f} ms | "
+                f"  Turn {tid}: TTFA(判停→首块入队)={ttfa:6.1f} ms | "
                 f"ASR终结={asr_fin - ep:5.1f} ms, "
                 f"首句生成={llm_s1 - asr_fin:6.1f} ms, "
                 f"首块合成={tts_c1 - llm_s1:6.1f} ms, "
@@ -49,7 +49,7 @@ def analyze_jsonl(path: str) -> dict:
         if "barge_in_triggered" in d and "barge_in_stopped" in d:
             bi = d["barge_in_stopped"] - d["barge_in_triggered"]
             barge_ins.append(bi)
-            print(f"  Turn {tid}: 打断响应时间(VAD触发→停播取消) = {bi:.2f} ms")
+            print(f"  Turn {tid}: 打断响应时间(VAD触发→软件清队列并请求取消) = {bi:.2f} ms")
 
     if committed:
         print("  --- 对话历史提交记录 ---")

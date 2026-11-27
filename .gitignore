@@ -24,6 +24,14 @@ outputs/
 *.npy
 *.csv
 
+# Small D2 source datasets and the aligned FAQ vectors are integration inputs.
+!qa/data/*.csv
+!qa/data/src/*.csv
+!qa/data/faq_emb.npy
+!qa/results/*.csv
+!qa/results/**/*.csv
+qa/tests/_tmp/
+
 # OS / IDE
 .DS_Store
 .vscode/
