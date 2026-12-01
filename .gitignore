@@ -25,6 +25,12 @@ outputs/
 *.npy
 *.csv
 
+# Root-level handoff documents and temporary review checkout
+/*.md
+/*.docx
+/*.pptx
+/_remote_main_check/
+
 # OS / IDE
 .DS_Store
 .vscode/
