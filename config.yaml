@@ -23,3 +23,9 @@ qa:
 logging:
   dir: logs
   format: jsonl
+
+duplex:
+  mode: single              # single（单人软打断拒附和）| multi（多人唤醒词门控）
+  ducking_gain: 0.3         # single 模式偷听验证期间播报音量压低比例 (0.0~1.0)
+  backchannel_max_ms: 700   # 超过此时长直接判为实质打断（毫秒）
+  kws_enabled: false        # multi 模式或待机唤醒时设为 true

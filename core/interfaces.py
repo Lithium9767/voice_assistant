@@ -16,6 +16,8 @@ FRAME_MS = 20
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000  # 320 samples
 
 RouteLabel = Literal["qa", "chat", "cmd"]
+DuplexMode = Literal["single", "multi"]
+BackchannelDecision = Literal["backchannel", "barge_in", "undecided"]
 
 
 @dataclass
@@ -141,8 +143,38 @@ class Player(ABC):
     def on_sentence_done(self, cb: Callable[[int, str], None]) -> None:
         """注册句子实际播完的回调函数，用于打断感知的对话历史截断。"""
 
+    def set_gain(self, gain: float) -> None:
+        """阶段二可选扩展：调整输出音量增益（0.0–1.0），用于 single 模式 Audio Ducking 平滑压低。"""
+        pass
+
+    def current_sentence_progress(self) -> Tuple[int | None, str, float]:
+        """阶段二可选扩展：返回当前正在播报句子的 (sentence_id, text, progress_ratio[0..1])，用于半句打断截断。"""
+        return (None, "", 0.0)
+
     def wait_idle(self, timeout: float | None = None) -> None:
         pass
 
     def close(self) -> None:
+        pass
+
+
+class BackchannelFilter(ABC):
+    """阶段二可选扩展（成员 1）：单人模式附和语与实质打断极速门控。"""
+
+    @abstractmethod
+    def classify(self, partial_text: str, speech_ms: float) -> BackchannelDecision:
+        """根据短时流式识别文本与持续人声时长，返回 'backchannel' / 'barge_in' / 'undecided'。"""
+
+    def reset(self) -> None:
+        pass
+
+
+class WakeWordDetector(ABC):
+    """阶段二可选扩展（成员 4）：自定义中文唤醒词检测（用于 multi 模式待机唤醒与播报期打断门控）。"""
+
+    @abstractmethod
+    def feed(self, frame: np.ndarray) -> str | None:
+        """喂入一帧 16kHz int16 音频；命中唤醒词返回词文本，否则返回 None。"""
+
+    def reset(self) -> None:
         pass

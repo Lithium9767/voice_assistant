@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -11,12 +11,19 @@ from core.interfaces import FRAME_MS, SAMPLE_RATE
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 EngineOptions = dict[str, bool | int | float]
+DuplexOptions = dict[str, str | bool | int | float]
 
 
 @dataclass(frozen=True)
 class RuntimeConfig:
     engine_options: EngineOptions
     log_dir: Path
+    duplex_options: DuplexOptions = field(default_factory=lambda: {
+        "mode": "single",
+        "ducking_gain": 0.3,
+        "backchannel_max_ms": 700,
+        "kws_enabled": False,
+    })
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
@@ -65,4 +72,21 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
     if not 0 <= options["preroll_sec"] < float("inf"):
         raise ValueError(f"{path}: audio.preroll_sec must be finite and nonnegative")
 
-    return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser())
+    duplex_mode = setting("duplex", "mode", "single")
+    if duplex_mode not in ("single", "multi"):
+        raise ValueError(f"{path}: duplex.mode must be 'single' or 'multi'")
+    ducking_gain = float(setting("duplex", "ducking_gain", 0.3))
+    if not 0.0 <= ducking_gain <= 1.0:
+        raise ValueError(f"{path}: duplex.ducking_gain must be between 0 and 1")
+    backchannel_max_ms = int(setting("duplex", "backchannel_max_ms", 700))
+    if backchannel_max_ms < 100:
+        raise ValueError(f"{path}: duplex.backchannel_max_ms must be >= 100")
+    kws_enabled = bool(setting("duplex", "kws_enabled", False))
+
+    duplex_options: DuplexOptions = {
+        "mode": duplex_mode,
+        "ducking_gain": ducking_gain,
+        "backchannel_max_ms": backchannel_max_ms,
+        "kws_enabled": kws_enabled,
+    }
+    return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser(), duplex_options)
