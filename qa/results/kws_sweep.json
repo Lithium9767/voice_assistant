@@ -1,0 +1,77 @@
+[
+  {
+    "threshold": 0.2,
+    "files_triggered": 4,
+    "files_total": 7,
+    "file_rate": 0.571,
+    "keywords_found": 8,
+    "keywords_expected": 8,
+    "keyword_recall": 1.0,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "false_alarms_per_hour": 0.0,
+    "missed_expected": []
+  },
+  {
+    "threshold": 0.25,
+    "files_triggered": 4,
+    "files_total": 7,
+    "file_rate": 0.571,
+    "keywords_found": 8,
+    "keywords_expected": 8,
+    "keyword_recall": 1.0,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "false_alarms_per_hour": 0.0,
+    "missed_expected": []
+  },
+  {
+    "threshold": 0.3,
+    "files_triggered": 4,
+    "files_total": 7,
+    "file_rate": 0.571,
+    "keywords_found": 7,
+    "keywords_expected": 8,
+    "keyword_recall": 0.875,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "false_alarms_per_hour": 0.0,
+    "missed_expected": [
+      "落实"
+    ]
+  },
+  {
+    "threshold": 0.35,
+    "files_triggered": 4,
+    "files_total": 7,
+    "file_rate": 0.571,
+    "keywords_found": 7,
+    "keywords_expected": 8,
+    "keyword_recall": 0.875,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "false_alarms_per_hour": 0.0,
+    "missed_expected": [
+      "落实"
+    ]
+  },
+  {
+    "threshold": 0.45,
+    "files_triggered": 2,
+    "files_total": 7,
+    "file_rate": 0.286,
+    "keywords_found": 3,
+    "keywords_expected": 8,
+    "keyword_recall": 0.375,
+    "false_alarm_files": 0,
+    "false_alarm_rate": 0.0,
+    "false_alarms_per_hour": 0.0,
+    "missed_expected": [
+      "女儿",
+      "文森特卡索",
+      "法国",
+      "落实",
+      "蒋友伯"
+    ]
+  }
+]

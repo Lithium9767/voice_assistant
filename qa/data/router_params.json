@@ -1,0 +1,7 @@
+{
+  "score_threshold": 0.7,
+  "margin_threshold": 0.0,
+  "cue_score_floor": 2.0,
+  "cmd_max_len": 14,
+  "note": "由 bench_router.py 在 45 条 dev 上选出；cue 规则经消融关闭"
+}

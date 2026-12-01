@@ -1,0 +1,10 @@
+query,label,scene,source
+简单介绍一下树莓派是什么,qa,quiet_qa,d1_m1_01.wav
+天津大学在哪里,qa,quiet_qa,d1_m1_02.wav
+天津有什么好玩的地方,qa,quiet_qa,d1_m1_03.wav
+头晕心慌应该怎么办,qa,quiet_qa,d1_m1_04.wav
+我们这套语音助手完全离线运行在树莓派上，支持流式语音识别和随时插话打断,chat,long_sentence,d1_m1_05.wav
+今天下午我想去实验室调试一下麦克风和音箱，顺便测一下识别准确率,chat,long_sentence,d1_m1_06.wav
+先别说了，换个话题聊聊今天天气,cmd,barge_in,d1_m1_08.wav
+停一下，我想问别的问题,cmd,barge_in,d1_m1_09.wav
+等等，你讲得太长了，说重点就行,cmd,barge_in,d1_m1_10.wav

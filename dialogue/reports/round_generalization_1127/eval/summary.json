@@ -1,0 +1,273 @@
+{
+  "general": {
+    "baseline": {
+      "items_pass": 37,
+      "items_total": 48,
+      "pairs_pass": 14,
+      "pairs_total": 24,
+      "categories": {
+        "clarification": {
+          "pass": 3,
+          "total": 6
+        },
+        "revision": {
+          "pass": 5,
+          "total": 6
+        },
+        "selection": {
+          "pass": 1,
+          "total": 6
+        },
+        "spoken_constraint": {
+          "pass": 5,
+          "total": 6
+        }
+      }
+    },
+    "candidate": {
+      "items_pass": 37,
+      "items_total": 48,
+      "pairs_pass": 14,
+      "pairs_total": 24,
+      "categories": {
+        "clarification": {
+          "pass": 3,
+          "total": 6
+        },
+        "revision": {
+          "pass": 5,
+          "total": 6
+        },
+        "selection": {
+          "pass": 1,
+          "total": 6
+        },
+        "spoken_constraint": {
+          "pass": 5,
+          "total": 6
+        }
+      }
+    },
+    "pair_difference": {
+      "wins": [],
+      "losses": [],
+      "paired_exact_two_sided_p": 1.0
+    },
+    "timing_before": {
+      "n": 48,
+      "model_calls": 48,
+      "errors": 0,
+      "first_text_median_s": 1.612,
+      "total_median_s": 2.784
+    },
+    "timing_after": {
+      "n": 48,
+      "model_calls": 48,
+      "errors": 0,
+      "first_text_median_s": 1.575,
+      "total_median_s": 2.598
+    },
+    "identical_text": {
+      "same": 48,
+      "total": 48
+    },
+    "model_match": true
+  },
+  "long": {
+    "baseline": {
+      "items_pass": 2,
+      "items_total": 24,
+      "pairs_pass": 0,
+      "pairs_total": 12,
+      "categories": {
+        "early_recall": {
+          "pass": 0,
+          "total": 3
+        },
+        "missing_or_known": {
+          "pass": 0,
+          "total": 3
+        },
+        "partial_revision": {
+          "pass": 0,
+          "total": 3
+        },
+        "similar_entities": {
+          "pass": 0,
+          "total": 3
+        }
+      }
+    },
+    "candidate": {
+      "items_pass": 22,
+      "items_total": 24,
+      "pairs_pass": 10,
+      "pairs_total": 12,
+      "categories": {
+        "early_recall": {
+          "pass": 3,
+          "total": 3
+        },
+        "missing_or_known": {
+          "pass": 1,
+          "total": 3
+        },
+        "partial_revision": {
+          "pass": 3,
+          "total": 3
+        },
+        "similar_entities": {
+          "pass": 3,
+          "total": 3
+        }
+      }
+    },
+    "pair_difference": {
+      "wins": [
+        "L01",
+        "L06",
+        "L07",
+        "L10",
+        "L04",
+        "L03",
+        "L08",
+        "L09",
+        "L05",
+        "L02"
+      ],
+      "losses": [],
+      "paired_exact_two_sided_p": 0.001953125
+    },
+    "timing_before": {
+      "n": 24,
+      "model_calls": 24,
+      "errors": 0,
+      "first_text_median_s": 2.116,
+      "total_median_s": 3.328
+    },
+    "timing_after": {
+      "n": 24,
+      "model_calls": 24,
+      "errors": 0,
+      "first_text_median_s": 4.064,
+      "total_median_s": 5.275
+    },
+    "identical_text": {
+      "same": 0,
+      "total": 24
+    },
+    "model_match": true
+  },
+  "public": {
+    "before": {
+      "n": 16,
+      "strict": 7,
+      "contains": 8,
+      "errors": 0
+    },
+    "after": {
+      "n": 16,
+      "strict": 14,
+      "contains": 15,
+      "errors": 0
+    },
+    "timing_before": {
+      "n": 16,
+      "model_calls": 16,
+      "errors": 0,
+      "first_text_median_s": 3.041,
+      "total_median_s": 3.997
+    },
+    "timing_after": {
+      "n": 16,
+      "model_calls": 16,
+      "errors": 0,
+      "first_text_median_s": 5.901,
+      "total_median_s": 6.245
+    }
+  },
+  "long_repeat": {
+    "baseline": {
+      "items_pass": 2,
+      "items_total": 24,
+      "pairs_pass": 0,
+      "pairs_total": 12,
+      "categories": {
+        "early_recall": {
+          "pass": 0,
+          "total": 3
+        },
+        "missing_or_known": {
+          "pass": 0,
+          "total": 3
+        },
+        "partial_revision": {
+          "pass": 0,
+          "total": 3
+        },
+        "similar_entities": {
+          "pass": 0,
+          "total": 3
+        }
+      }
+    },
+    "candidate": {
+      "items_pass": 22,
+      "items_total": 24,
+      "pairs_pass": 10,
+      "pairs_total": 12,
+      "categories": {
+        "early_recall": {
+          "pass": 3,
+          "total": 3
+        },
+        "missing_or_known": {
+          "pass": 1,
+          "total": 3
+        },
+        "partial_revision": {
+          "pass": 3,
+          "total": 3
+        },
+        "similar_entities": {
+          "pass": 3,
+          "total": 3
+        }
+      }
+    },
+    "pair_difference": {
+      "wins": [
+        "L01",
+        "L06",
+        "L07",
+        "L10",
+        "L04",
+        "L03",
+        "L08",
+        "L09",
+        "L05",
+        "L02"
+      ],
+      "losses": [],
+      "paired_exact_two_sided_p": 0.001953125
+    },
+    "before_verbatim": {
+      "same": 24,
+      "total": 24
+    },
+    "after_verbatim": {
+      "same": 24,
+      "total": 24
+    }
+  },
+  "4b_contract": {
+    "cancel_trials": 20,
+    "old_chunks_after_cancel": 0,
+    "inflight_deliveries_after_cancel": 0,
+    "new_turn_nonempty": 20,
+    "cancel_ms_median": 0.1394,
+    "next_turn_ttft_ms_median": 725.3499999999999,
+    "grounded_cases": 12,
+    "grounded_signature_matches": 12
+  }
+}

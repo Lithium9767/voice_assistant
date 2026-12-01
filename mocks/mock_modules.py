@@ -13,6 +13,8 @@ import numpy as np
 from core.interfaces import (
     ASR,
     AudioSource,
+    BackchannelDecision,
+    BackchannelFilter,
     Dialogue,
     FRAME_MS,
     FRAME_SAMPLES,
@@ -24,6 +26,7 @@ from core.interfaces import (
     TTS,
     TurnMessage,
     VAD,
+    WakeWordDetector,
 )
 
 
@@ -235,6 +238,9 @@ class MockPlayer(Player):
                 break
         self._idle_event.set()
 
+    def set_gain(self, gain: float) -> None:
+        self.current_gain = float(gain)
+
     def wait_idle(self, timeout: float | None = None) -> None:
         self._idle_event.wait(timeout=timeout)
 
@@ -269,3 +275,37 @@ class MockPlayer(Player):
                     self._cb(sid, stext)
                 if self._q.empty():
                     self._idle_event.set()
+
+
+class MockBackchannelFilter(BackchannelFilter):
+    """阶段二零硬件联调用：默认附和语词表 + 时长门控（成员 1 可直接替换为 asr/backchannel.py）。"""
+
+    BACKCHANNEL_WORDS = {"嗯", "嗯嗯", "啊", "哦", "好", "好的", "对", "对对", "行", "明白", "知道了", "是的", "没错"}
+
+    def __init__(self, max_ms: float = 700.0):
+        self.max_ms = float(max_ms)
+
+    def classify(self, partial_text: str, speech_ms: float) -> BackchannelDecision:
+        cleaned = partial_text.strip("，。！？、,.!? ")
+        if not cleaned:
+            return "barge_in" if speech_ms >= self.max_ms else "undecided"
+        if cleaned in self.BACKCHANNEL_WORDS and speech_ms < self.max_ms:
+            return "backchannel"
+        return "barge_in"
+
+
+class MockWakeWordDetector(WakeWordDetector):
+    """阶段二零硬件联调用：按脚本事件触发唤醒词（成员 4 可直接替换为 qa/kws.py）。"""
+
+    def __init__(self, keyword: str = "你好小派", trigger_frames: Sequence[int] = ()):
+        self.keyword = keyword
+        self._trigger_frames = set(trigger_frames)
+        self._idx = 0
+
+    def feed(self, frame: np.ndarray) -> str | None:
+        hit = self.keyword if self._idx in self._trigger_frames else None
+        self._idx += 1
+        return hit
+
+    def reset(self) -> None:
+        pass

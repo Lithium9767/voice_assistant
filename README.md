@@ -50,6 +50,11 @@ pi64 python3 -u run_pi_offline.py --mode demo_bargein
 pi64 python3 -u run_pi_offline.py --mode live
 ```
 
+运行入口默认读取仓库根目录的 `config.yaml`，也可以用 `--config` 指定文件。入口使用 `PyYAML`
+读取插话检测、分句、QA 直接回答阈值及日志目录等参数。意图路由的开发集参数位于
+`qa/data/router_params.json`。默认加载 D2 题库和 BM25，本地流式播报使用 VITS。
+表中的树莓派延迟是既有实验记录，首次出声相关打点计至音频入队。
+
 ### 3. 团队 Git 分支协作规范
 - `main` 分支保持可运行，不要直接强推；
 - 每位同学从 `main` 切出个人分支开发（如 `feat/asr`、`feat/tts`、`feat/dialogue`、`feat/qa`、`feat/core`），自测通过后提 PR 合并；

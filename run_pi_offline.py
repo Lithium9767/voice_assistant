@@ -14,25 +14,29 @@ import argparse
 import os
 import time
 
-import soundfile as sf
-
-from asr.sherpa_asr import SherpaStreamingASR, SileroVAD, SoundDeviceMic, TimelineWavMic
+from core.config import DEFAULT_CONFIG_PATH, RuntimeConfig, load_config
 from core.engine import VoiceAssistantEngine
 from core.logger import EventLogger
-from dialogue.local_llm import LocalLlamaDialogue
 from eval.analyze_logs import analyze_jsonl
-from qa.local_qa import BM25QA, KeywordRouter
-from tts.sherpa_tts import OfflineRecordingPlayer, SherpaVitsTTS, SoundDevicePlayer
 
 
-def build_models():
+def build_models(config: RuntimeConfig | None = None):
+    from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
+    from dialogue.local_llm import LocalLlamaDialogue
+    from qa.local_qa import DEFAULT_FAQ, IntentRouter, LocalQA
+    from tts.sherpa_tts import SherpaVitsTTS
+
+    config = config or load_config()
     sherpa_root = os.path.expanduser("~/models/sherpa")
     llm_path = os.path.expanduser("~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
-    qa_csv = os.path.expanduser("~/baselines/qa_base/data/qa_.csv")
 
     t0 = time.perf_counter()
     print("[Init] Loading Silero VAD...", flush=True)
-    vad = SileroVAD(os.path.join(sherpa_root, "silero_vad.onnx"), threshold=0.5, num_threads=1)
+    vad = SileroVAD(
+        os.path.join(sherpa_root, "silero_vad.onnx"),
+        threshold=float(config.engine_options["vad_threshold"]),
+        num_threads=1,
+    )
 
     print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-14M (2 threads)...", flush=True)
     asr = SherpaStreamingASR(
@@ -40,9 +44,11 @@ def build_models():
         num_threads=2,
     )
 
-    print("[Init] Loading BM25 QA & KeywordRouter...", flush=True)
-    qa = BM25QA(csv_path=qa_csv, include_builtin=True)
-    router = KeywordRouter()
+    print("[Init] Loading the D2 FAQ (BM25) and calibrated intent router...", flush=True)
+    if not DEFAULT_FAQ.is_file():
+        raise FileNotFoundError(f"Missing the integrated D2 FAQ: {DEFAULT_FAQ}")
+    qa = LocalQA(backend="bm25")
+    router = IntentRouter(qa=qa)
 
     print("[Init] Loading local Qwen2.5-0.5B-Instruct (4 threads, repeat_penalty=1.18 + warmup)...", flush=True)
     dialogue = LocalLlamaDialogue(
@@ -64,26 +70,36 @@ def build_models():
     return vad, asr, router, qa, dialogue, tts
 
 
-def run_demo_bargein() -> None:
-    os.makedirs("logs", exist_ok=True)
+def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
+    import numpy as np
+    import soundfile as sf
+
+    from asr.sherpa_asr import TimelineWavMic
+    from tts.sherpa_tts import OfflineRecordingPlayer
+
+    config = config or load_config()
     os.makedirs("outputs", exist_ok=True)
-    vad, asr, router, qa, dialogue, tts = build_models()
+    vad, asr, router, qa, dialogue, tts = build_models(config)
 
     # 准备两段真实中文测试语音：
     # 1) Turn 1：用 VITS 预先生成一条清晰的人声提问（或可换任何真实录音 WAV）
-    # 2) Turn 2：在第 1 轮助手播放到一半时注入插话（换话题问天津好玩的地方）
+    # 2) Turn 2：在问答播放中注入开放式插话，让演示也经过本地对话模型
     q1_wav = "outputs/user_turn1.wav"
     q2_wav = "outputs/user_turn2_bargein.wav"
     print("[Prep] Generating 2 test user utterances as 16kHz-compatible WAVs...", flush=True)
-    a1 = tts._tts.generate("简单介绍一下树莓派是什么。", sid=60, speed=1.0)
-    sf.write(q1_wav, a1.samples, a1.sample_rate)
-    a2 = tts._tts.generate("天津有什么好玩的地方。", sid=60, speed=1.0)
-    sf.write(q2_wav, a2.samples, a2.sample_rate)
-    dur1 = len(a1.samples) / float(a1.sample_rate)
-    dur2 = len(a2.samples) / float(a2.sample_rate)
+    def write_prompt_wav(path: str, prompt: str) -> float:
+        chunks = list(tts.synth(prompt, sid=60))
+        if not chunks:
+            raise RuntimeError(f"The speech model produced no audio for {prompt!r}")
+        samples = np.concatenate(chunks)
+        sf.write(path, samples, tts.sample_rate)
+        return len(samples) / tts.sample_rate
+
+    dur1 = write_prompt_wav(q1_wav, "简单介绍一下树莓派是什么。")
+    dur2 = write_prompt_wav(q2_wav, "我们换个话题，聊聊今天天气。")
     print(f"  Turn 1 wav ({dur1:.2f}s) & Turn 2 barge-in wav ({dur2:.2f}s) ready.", flush=True)
 
-    # 时间轴：0.3s 说 Turn 1 -> 约 3.4s 判停 -> ~5.7s 助手开始流式播放 -> 7.8s 播完首句后用户中途插话打断！
+    # 从第一段音频结束算起，给 ASR 判停与问答播放留出时间。
     barge_in_at = round(0.3 + dur1 + 5.3, 2)
     total_sec = round(barge_in_at + dur2 + 10.0, 2)
     mic = TimelineWavMic.from_wav_paths(
@@ -95,7 +111,7 @@ def run_demo_bargein() -> None:
         sample_rate=tts.sample_rate,
         save_wav_path="outputs/pi_offline_reply.wav",
     )
-    log_path = "logs/pi_offline_real_bargein.jsonl"
+    log_path = str(config.log_dir / "pi_offline_real_bargein.jsonl")
     if os.path.exists(log_path):
         os.remove(log_path)
     logger = EventLogger(log_path=log_path, echo=True)
@@ -110,12 +126,7 @@ def run_demo_bargein() -> None:
         tts=tts,
         player=player,
         logger=logger,
-        streaming=True,
-        barge_in=True,
-        vad_threshold=0.5,
-        trigger_frames=6,
-        preroll_sec=0.8,
-        qa_score_threshold=0.55,
+        **config.engine_options,
     )
     print(f"\n>>> Starting 100% OFFLINE Pi full-duplex demo (barge-in scheduled at t={barge_in_at}s)...", flush=True)
     engine.run()
@@ -130,12 +141,15 @@ def run_demo_bargein() -> None:
     print("\nSaved assistant playback audio to: outputs/pi_offline_reply.wav")
 
 
-def run_live() -> None:
-    os.makedirs("logs", exist_ok=True)
-    vad, asr, router, qa, dialogue, tts = build_models()
+def run_live(config: RuntimeConfig | None = None) -> None:
+    from asr.sherpa_asr import SoundDeviceMic
+    from tts.sherpa_tts import SoundDevicePlayer
+
+    config = config or load_config()
+    vad, asr, router, qa, dialogue, tts = build_models(config)
     mic = SoundDeviceMic()
     player = SoundDevicePlayer(sample_rate=tts.sample_rate)
-    log_path = f"logs/pi_live_{int(time.time())}.jsonl"
+    log_path = str(config.log_dir / f"pi_live_{int(time.time())}.jsonl")
     logger = EventLogger(log_path=log_path, echo=True)
 
     engine = VoiceAssistantEngine(
@@ -148,12 +162,7 @@ def run_live() -> None:
         tts=tts,
         player=player,
         logger=logger,
-        streaming=True,
-        barge_in=True,
-        vad_threshold=0.5,
-        trigger_frames=6,
-        preroll_sec=0.8,
-        qa_score_threshold=0.55,
+        **config.engine_options,
     )
     print("\n>>> [LIVE MODE] 请对着麦克风说话（播放时直接开口即可打断，Ctrl+C 退出）...", flush=True)
     try:
@@ -168,8 +177,10 @@ def run_live() -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Raspberry Pi 4 100% Offline Full-Duplex Voice Assistant")
     parser.add_argument("--mode", choices=["demo_bargein", "live"], default="demo_bargein")
+    parser.add_argument("--config", default=DEFAULT_CONFIG_PATH, help="Runtime YAML file")
     args = parser.parse_args()
+    config = load_config(args.config)
     if args.mode == "live":
-        run_live()
+        run_live(config)
     else:
-        run_demo_bargein()
+        run_demo_bargein(config)

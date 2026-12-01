@@ -1,0 +1,4 @@
+﻿backend,calib_key,tokenize,docs,top1,top3,mrr5,recall@cfg,false_accept@cfg,precision@cfg,f1@cfg,best_threshold,recall@best,false_accept@best,precision@best,f1@best,mean_ms,p50_ms,p95_ms,max_ms,index_kb,fit_s,calib_a,calib_b
+lsa,lsa|char,char,316,0.6667,0.9,0.7903,0.55,0.1333,0.7333,0.6286,0.65,0.55,0.1333,0.7333,0.6286,1.0717,1.0741,1.1805,1.293,1151.5,0.6091,6.9263,0.623
+tfidf,tfidf|word,word,316,0.7,0.8167,0.7644,0.55,0.1667,0.7333,0.6286,0.65,0.55,0.1667,0.7333,0.6286,0.9302,0.9228,1.074,1.3196,1419.3047,3.1721,8.2916,0.4135
+bm25,bm25|word,word,316,0.65,0.8167,0.7422,0.6333,0.1,0.7037,0.6667,0.7,0.6,0.0333,0.72,0.6545,0.6698,0.6704,0.8084,1.0133,1421.5469,0.0661,0.6679,4.263

@@ -1,0 +1,43 @@
+{
+  "faq_total": 316,
+  "faq_categories": {
+    "教务选课": 25,
+    "学籍毕业": 25,
+    "图书馆": 25,
+    "宿舍后勤": 25,
+    "保研升学": 25,
+    "实习就业": 25,
+    "医疗心理": 25,
+    "校园交通": 25,
+    "社团体育": 25,
+    "科研竞赛": 25,
+    "校园信息化": 24,
+    "奖助学金": 24,
+    "校园卡": 12,
+    "演示与常识": 6
+  },
+  "faq_avg_question_chars": 8.5,
+  "faq_avg_answer_chars": 27.4,
+  "qa_eval_total": 90,
+  "qa_eval_answerable": 60,
+  "qa_eval_ood": 30,
+  "qa_dev_total": 60,
+  "qa_dev_answerable": 40,
+  "qa_dev_ood": 20,
+  "route_eval_total": 120,
+  "route_eval_labels": {
+    "cmd": 40,
+    "chat": 40,
+    "qa": 40
+  },
+  "route_dev_total": 45,
+  "route_dev_labels": {
+    "cmd": 15,
+    "chat": 15,
+    "qa": 15
+  },
+  "route_dev_test_overlap": 0,
+  "dev_test_query_overlap": 0,
+  "dev_test_gold_overlap": 0,
+  "coverage": "19.0% 的 FAQ 被测试集用作 gold"
+}

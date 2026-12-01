@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import queue
 import threading
-import time
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
 
@@ -23,7 +23,9 @@ from core.audio_ring import AudioRingBuffer
 from core.interfaces import (
     ASR,
     AudioSource,
+    BackchannelFilter,
     Dialogue,
+    DuplexMode,
     FRAME_MS,
     Player,
     QA,
@@ -31,15 +33,29 @@ from core.interfaces import (
     TTS,
     TurnMessage,
     VAD,
+    WakeWordDetector,
 )
 from core.logger import EventLogger
 from core.sentence_splitter import StreamingSentenceSplitter
 
 
 class State(str, Enum):
+    IDLE = "IDLE"
     LISTENING = "LISTENING"
     THINKING = "THINKING"
     SPEAKING = "SPEAKING"
+
+
+@dataclass
+class _Turn:
+    number: int
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    sentences: queue.Queue[tuple[int, str] | None] = field(default_factory=queue.Queue)
+    spoken: list[str] = field(default_factory=list)
+    awaiting_playback: set[int] = field(default_factory=set)
+    planned: int = 0
+    audio_enqueued: bool = False
+    committed: bool = False
 
 
 class VoiceAssistantEngine:
@@ -63,6 +79,13 @@ class VoiceAssistantEngine:
         qa_score_threshold: float = 0.65,
         first_chunk_split_comma: bool = True,
         min_first_chunk_chars: int = 4,
+        qa_margin_threshold: float = 0.0,
+        mode: DuplexMode = "single",
+        backchannel_filter: BackchannelFilter | None = None,
+        kws: WakeWordDetector | None = None,
+        ducking_gain: float = 0.3,
+        backchannel_max_ms: int = 700,
+        idle_wakeup: bool = False,
     ):
         self.mic = mic
         self.vad = vad
@@ -80,226 +103,258 @@ class VoiceAssistantEngine:
         self.trigger_frames = trigger_frames
         self.preroll_sec = preroll_sec
         self.qa_score_threshold = qa_score_threshold
+        self.qa_margin_threshold = qa_margin_threshold
         self.first_chunk_split_comma = first_chunk_split_comma
         self.min_first_chunk_chars = min_first_chunk_chars
 
-        self.state = State.LISTENING
+        self.mode: DuplexMode = mode
+        self.backchannel_filter = backchannel_filter
+        self.kws = kws
+        self.ducking_gain = float(ducking_gain)
+        self.backchannel_max_ms = int(backchannel_max_ms)
+        self.idle_wakeup = bool(idle_wakeup and kws is not None)
+
+        self.state = State.IDLE if self.idle_wakeup else State.LISTENING
         self.history: List[TurnMessage] = []
         self.ring = AudioRingBuffer(max_seconds=max(1.5, preroll_sec + 0.5), frame_ms=FRAME_MS)
 
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        # Backend instances can keep cancellation state and native model handles.
+        self._dialogue_lock = threading.Lock()
+        self._synth_lock = threading.Lock()
         self._turn_id = 0
-        self._spoken_sentences: List[str] = []
-        self._all_planned_sentences: List[str] = []
-        self._turn_cancel = threading.Event()
+        self._next_sentence_id = 0
+        self._turn: _Turn | None = None
         self._turn_worker: Optional[threading.Thread] = None
         self._tts_worker: Optional[threading.Thread] = None
-        self._sentence_queue: queue.Queue = queue.Queue()
-        self._history_committed = True
 
         self.player.on_sentence_done(self._on_sentence_done)
 
+    def _is_active(self, turn: _Turn) -> bool:
+        return self._turn is turn and not turn.cancelled.is_set() and not turn.committed
+
     def _on_sentence_done(self, sentence_id: int, sentence_text: str) -> None:
         with self._lock:
-            if self._turn_cancel.is_set():
+            turn = self._turn
+            if turn is None or not self._is_active(turn) or sentence_id not in turn.awaiting_playback:
                 return
-            self._spoken_sentences.append(sentence_text)
+            turn.awaiting_playback.remove(sentence_id)
+            turn.spoken.append(sentence_text)
             self.logger.event(
-                "player_sentence_done",
-                turn_id=self._turn_id,
-                sentence_id=sentence_id,
-                text=sentence_text,
+                "player_sentence_done", turn_id=turn.number, sentence_id=sentence_id, text=sentence_text
             )
 
-    def _commit_assistant_history(self, interrupted: bool) -> None:
+    def _commit_assistant_history(
+        self,
+        turn: _Turn,
+        *,
+        interrupted: bool,
+        progress: tuple[int | None, str, float] | None = None,
+    ) -> None:
         with self._lock:
-            if self._history_committed:
+            if self._turn is not turn or turn.committed or (turn.cancelled.is_set() and not interrupted):
                 return
-            spoken_text = "".join(self._spoken_sentences).strip()
+            content = "".join(turn.spoken).strip()
             if interrupted:
-                content = f"{spoken_text}【被用户打断】" if spoken_text else "【尚未出声即被用户打断】"
-            else:
-                content = spoken_text or "".join(self._all_planned_sentences).strip()
+                # 阶段二：若播放器实现了半句播放进度查询，则按字数比例截取正在播的那半句
+                if progress is None:
+                    prog_fn = getattr(self.player, "current_sentence_progress", None)
+                    if prog_fn is not None:
+                        progress = prog_fn()
+                if progress is not None:
+                    cur_sid, cur_text, cur_ratio = progress
+                    if cur_sid is not None and cur_sid in turn.awaiting_playback and cur_text and 0.0 < cur_ratio < 1.0:
+                        cut = max(1, min(len(cur_text), int(round(len(cur_text) * cur_ratio))))
+                        content = (content + cur_text[:cut]).strip()
+                # A fragment can already be audible even if no full clause has completed.
+                marker = "【被用户打断】" if turn.audio_enqueued else "【尚未出声即被用户打断】"
+                content += marker
             if content:
-                self.history.append(
-                    TurnMessage(role="assistant", content=content, interrupted=interrupted)
-                )
-            self._history_committed = True
+                self.history.append(TurnMessage(role="assistant", content=content, interrupted=interrupted))
+            turn.committed = True
             self.logger.event(
                 "turn_committed",
-                turn_id=self._turn_id,
+                turn_id=turn.number,
                 interrupted=interrupted,
-                spoken_sentences=len(self._spoken_sentences),
-                planned_sentences=len(self._all_planned_sentences),
+                spoken_sentences=len(turn.spoken),
+                planned_sentences=turn.planned,
                 committed_text=content,
             )
 
     def _start_turn(self, user_text: str) -> None:
         with self._lock:
             self._turn_id += 1
-            turn_id = self._turn_id
-            self._spoken_sentences = []
-            self._all_planned_sentences = []
-            self._history_committed = False
-            self._turn_cancel.clear()
+            turn = _Turn(self._turn_id)
+            self._turn = turn
             self.history.append(TurnMessage(role="user", content=user_text))
             self.state = State.THINKING
             history_snapshot = list(self.history[:-1])
 
-        self._sentence_queue = queue.Queue()
-        self.logger.event("state_change", turn_id=turn_id, state=State.THINKING.value)
-
-        # TTS 消费线程：从句队列取句并合成送入播放队列（实现边播边预合成）
-        self._tts_worker = threading.Thread(
-            target=self._tts_loop, args=(turn_id,), daemon=True
+        self.logger.event("state_change", turn_id=turn.number, state=State.THINKING.value)
+        self._tts_worker = threading.Thread(target=self._tts_loop, args=(turn,), daemon=True)
+        self._turn_worker = threading.Thread(
+            target=self._dialogue_loop, args=(turn, history_snapshot, user_text), daemon=True
         )
         self._tts_worker.start()
-
-        # 路由 + 问答/对话生成线程
-        self._turn_worker = threading.Thread(
-            target=self._dialogue_loop, args=(turn_id, history_snapshot, user_text), daemon=True
-        )
         self._turn_worker.start()
 
-    def _dialogue_loop(self, turn_id: int, history_snapshot: List[TurnMessage], user_text: str) -> None:
-        route = self.router.route(user_text)
-        self.logger.event("route_done", turn_id=turn_id, route=route, text=user_text)
-
+    def _dialogue_loop(self, turn: _Turn, history_snapshot: List[TurnMessage], user_text: str) -> None:
         splitter = StreamingSentenceSplitter(
             first_chunk_split_comma=self.first_chunk_split_comma,
             min_first_chars=self.min_first_chunk_chars,
         )
-        first_sentence_logged = False
-        sentence_idx = 0
 
-        def emit_sentence(sent: str) -> None:
-            nonlocal first_sentence_logged, sentence_idx
-            if not sent or self._turn_cancel.is_set():
-                return
-            sentence_idx += 1
+        def emit_sentence(sentence: str) -> None:
             with self._lock:
-                self._all_planned_sentences.append(sent)
-            if not first_sentence_logged:
-                first_sentence_logged = True
-                self.logger.event("llm_first_sentence", turn_id=turn_id, sentence=sent)
-            self._sentence_queue.put((sentence_idx, sent))
+                if not sentence or not self._is_active(turn):
+                    return
+                # Playback completion can arrive after a flush. IDs never repeat within a run.
+                self._next_sentence_id += 1
+                turn.planned += 1
+                if turn.planned == 1:
+                    self.logger.event("llm_first_sentence", turn_id=turn.number, sentence=sentence)
+                turn.sentences.put((self._next_sentence_id, sentence))
 
         try:
-            if route == "qa":
-                ans, score, margin = self.qa.answer(user_text)
-                self.logger.event("qa_result", turn_id=turn_id, score=score, margin=margin)
-                if score >= self.qa_score_threshold and ans:
+            route = self.router.route(user_text)
+            self.logger.event("route_done", turn_id=turn.number, route=route, text=user_text)
+            if route == "qa" and not turn.cancelled.is_set():
+                answer, score, margin = self.qa.answer(user_text)
+                self.logger.event("qa_result", turn_id=turn.number, score=score, margin=margin)
+                if answer and score >= self.qa_score_threshold and margin >= self.qa_margin_threshold:
                     if self.streaming:
-                        for s in splitter.feed(ans):
-                            emit_sentence(s)
-                        for s in splitter.flush():
-                            emit_sentence(s)
+                        for sentence in splitter.feed(answer) + splitter.flush():
+                            emit_sentence(sentence)
                     else:
-                        emit_sentence(ans)
-                    self._sentence_queue.put(None)
+                        emit_sentence(answer)
                     return
 
-            # 多轮对话（或 QA 未命中回退）
-            if self.streaming:
-                for delta in self.dialogue.stream(history_snapshot, user_text):
-                    if self._turn_cancel.is_set():
-                        break
-                    for s in splitter.feed(delta):
-                        emit_sentence(s)
-                if not self._turn_cancel.is_set():
-                    for s in splitter.flush():
-                        emit_sentence(s)
-            else:
-                # B0 整句串行：等待完整对话回复生成完毕再一次性送入合成
-                chunks: List[str] = []
-                for delta in self.dialogue.stream(history_snapshot, user_text):
-                    if self._turn_cancel.is_set():
-                        break
-                    chunks.append(delta)
-                if not self._turn_cancel.is_set():
-                    emit_sentence("".join(chunks).strip())
+            chunks: list[str] = []
+            with self._dialogue_lock:
+                if turn.cancelled.is_set():
+                    return
+                stream = self.dialogue.stream(history_snapshot, user_text)
+                try:
+                    for delta in stream:
+                        if turn.cancelled.is_set():
+                            return
+                        if self.streaming:
+                            for sentence in splitter.feed(delta):
+                                emit_sentence(sentence)
+                        else:
+                            chunks.append(delta)
+                finally:
+                    close_stream = getattr(stream, "close", None)
+                    if close_stream is not None:
+                        close_stream()
+
+            sentences = splitter.flush() if self.streaming else ["".join(chunks).strip()]
+            for sentence in sentences:
+                emit_sentence(sentence)
         finally:
-            self._sentence_queue.put(None)
+            turn.sentences.put(None)
 
-    def _tts_loop(self, turn_id: int) -> None:
-        first_chunk_logged = False
-        first_audio_logged = False
-
-        while True:
-            item = self._sentence_queue.get()
-            if item is None or self._turn_cancel.is_set():
+    def _tts_loop(self, turn: _Turn) -> None:
+        first_audio = True
+        while not turn.cancelled.is_set():
+            item = turn.sentences.get()
+            if item is None or turn.cancelled.is_set():
                 break
-            sent_id, sent_text = item
-
-            with self._lock:
-                if self.state == State.THINKING and not self._turn_cancel.is_set():
-                    self.vad.reset()
-                    self.state = State.SPEAKING
-                    self.logger.event("state_change", turn_id=turn_id, state=State.SPEAKING.value)
-
-            for chunk in self.tts.synth(sent_text):
-                if self._turn_cancel.is_set():
-                    break
-                if not first_chunk_logged:
-                    first_chunk_logged = True
-                    self.logger.event("tts_first_chunk", turn_id=turn_id, sentence_id=sent_id)
-                self.player.play(chunk, sentence_id=sent_id, sentence_text=sent_text)
-                if not first_audio_logged:
-                    first_audio_logged = True
-                    self.logger.event("player_first_audio", turn_id=turn_id, sentence_id=sent_id)
-
-            if not self._turn_cancel.is_set():
-                self.player.mark_sentence_end(sent_id, sent_text)
-
-        # 如果未被用户打断，等播放队列播完后正常提交完整历史并回到 LISTENING
-        if not self._turn_cancel.is_set():
-            self.player.wait_idle(timeout=30.0)
-            if not self._turn_cancel.is_set():
-                self._commit_assistant_history(interrupted=False)
+            sentence_id, sentence = item
+            produced_audio = False
+            with self._synth_lock:
                 with self._lock:
-                    if self._turn_id == turn_id and not self._turn_cancel.is_set():
-                        self.asr.reset()
-                        self.state = State.LISTENING
-                        self.logger.event("state_change", turn_id=turn_id, state=State.LISTENING.value)
+                    if not self._is_active(turn):
+                        return
+                    if self.state == State.THINKING:
+                        self.vad.reset()
+                        self.state = State.SPEAKING
+                        self.logger.event("state_change", turn_id=turn.number, state=State.SPEAKING.value)
 
-    def _trigger_barge_in(self) -> None:
-        turn_id = self._turn_id
-        self.logger.event("barge_in_triggered", turn_id=turn_id)
-        self._turn_cancel.set()
+                for chunk in self.tts.synth(sentence):
+                    with self._lock:
+                        if not self._is_active(turn):
+                            return
+                        if first_audio:
+                            self.logger.event("tts_first_chunk", turn_id=turn.number, sentence_id=sentence_id)
+                        self.player.play(chunk, sentence_id=sentence_id, sentence_text=sentence)
+                        produced_audio = True
+                        turn.audio_enqueued = True
+                        if first_audio:
+                            self.logger.event("player_first_audio", turn_id=turn.number, sentence_id=sentence_id)
+                            first_audio = False
 
-        # 1. 立即停播并清空播放队列
+                with self._lock:
+                    if produced_audio and self._is_active(turn):
+                        turn.awaiting_playback.add(sentence_id)
+                        self.player.mark_sentence_end(sentence_id, sentence)
+
+        if turn.cancelled.is_set():
+            return
+        self.player.wait_idle(timeout=30.0)
+        with self._lock:
+            if not self._is_active(turn):
+                return
+            if turn.awaiting_playback:
+                self.player.flush()
+                self.logger.event(
+                    "player_unconfirmed", turn_id=turn.number, sentences=len(turn.awaiting_playback)
+                )
+            self._commit_assistant_history(turn, interrupted=False)
+            self.asr.reset()
+            self.state = State.LISTENING
+            self.logger.event("state_change", turn_id=turn.number, state=State.LISTENING.value)
+
+    def _set_player_gain(self, gain: float) -> None:
+        fn = getattr(self.player, "set_gain", None)
+        if fn is not None:
+            fn(gain)
+
+    def _trigger_barge_in(self, *, replay_preroll: bool = True, reason: str = "vad") -> None:
+        with self._lock:
+            turn = self._turn
+            if turn is None or not self._is_active(turn) or self.state != State.SPEAKING:
+                return
+            self.logger.event("barge_in_triggered", turn_id=turn.number, reason=reason, mode=self.mode)
+            turn.cancelled.set()
+            turn.sentences.put(None)
+
+        prog_fn = getattr(self.player, "current_sentence_progress", None)
+        progress = prog_fn() if prog_fn is not None else None
+        self._set_player_gain(1.0)
         self.player.flush()
-        # 2. 取消合成与对话生成
         self.tts.cancel()
         self.dialogue.cancel()
-        self.logger.event("barge_in_stopped", turn_id=turn_id)
+        self.logger.event("barge_in_stopped", turn_id=turn.number)
+        self._commit_assistant_history(turn, interrupted=True, progress=progress)
 
-        # 3. 把已实际播出的句子截断写入对话历史，并标记【被用户打断】
-        self._commit_assistant_history(interrupted=True)
-
-        # 4. 重置识别器并把预滚缓冲里最近约 0.8s 音频补喂给识别器，保住用户开头的字
-        self.asr.reset()
-        preroll_frames = self.ring.preroll(self.preroll_sec)
-        for pf in preroll_frames:
-            self.asr.feed(pf)
-        self.logger.event(
-            "preroll_replayed",
-            turn_id=turn_id,
-            frames=len(preroll_frames),
-            preroll_ms=len(preroll_frames) * FRAME_MS,
-        )
+        if replay_preroll:
+            self.asr.reset()
+            preroll_frames = self.ring.preroll(self.preroll_sec)
+            for frame in preroll_frames:
+                self.asr.feed(frame)
+            self.logger.event(
+                "preroll_replayed",
+                turn_id=turn.number,
+                frames=len(preroll_frames),
+                preroll_ms=len(preroll_frames) * FRAME_MS,
+            )
 
         with self._lock:
             self.state = State.LISTENING
-            self.logger.event("state_change", turn_id=turn_id, state=State.LISTENING.value)
+            self.logger.event("state_change", turn_id=turn.number, state=State.LISTENING.value)
 
     def run(self) -> None:
-        """主采集与状态机循环（音频采集常开，驱动 LISTENING / SPEAKING 状态）。"""
+        """主采集与状态机循环（支持 single 两级软打断拒附和 与 multi 唤醒词门控）。"""
         vad_hits = 0
+        ducking = False
+        ducking_speech_ms = 0
+        ducking_silence_frames = 0
         self.logger.event(
             "engine_start",
             streaming=self.streaming,
             barge_in=self.barge_in,
+            mode=self.mode,
             trigger_frames=self.trigger_frames,
             preroll_sec=self.preroll_sec,
         )
@@ -312,8 +367,24 @@ class VoiceAssistantEngine:
                 self.ring.push(frame)
 
                 cur_state = self.state
-                if cur_state == State.LISTENING:
+                if cur_state == State.IDLE:
                     vad_hits = 0
+                    ducking = False
+                    if self.kws is not None:
+                        kw = self.kws.feed(frame)
+                        if kw:
+                            self.logger.event("kws_wakeup", keyword=kw)
+                            self.kws.reset()
+                            self.asr.reset()
+                            with self._lock:
+                                self.state = State.LISTENING
+                                self.logger.event("state_change", turn_id=self._turn_id, state=State.LISTENING.value)
+
+                elif cur_state == State.LISTENING:
+                    vad_hits = 0
+                    if ducking:
+                        ducking = False
+                        self._set_player_gain(1.0)
                     self.asr.feed(frame)
                     if self.asr.endpoint():
                         self.logger.event("asr_endpoint", turn_id=self._turn_id + 1)
@@ -326,16 +397,68 @@ class VoiceAssistantEngine:
                 elif cur_state == State.SPEAKING:
                     if not self.barge_in:
                         continue
-                    # 播放期间仅运行轻量 VAD，不跑完整 ASR
-                    prob = self.vad.is_speech(frame)
-                    if prob >= self.vad_threshold:
-                        vad_hits += 1
-                    else:
-                        vad_hits = 0
 
-                    if vad_hits >= self.trigger_frames:
-                        vad_hits = 0
-                        self._trigger_barge_in()
+                    # multi 模式：播报期仅监听唤醒词，忽略旁人闲聊与背景人声
+                    if self.mode == "multi" and self.kws is not None:
+                        kw = self.kws.feed(frame)
+                        if kw:
+                            self.logger.event("kws_barge_in", turn_id=self._turn_id, keyword=kw)
+                            self.kws.reset()
+                            self._trigger_barge_in(replay_preroll=False, reason="kws")
+                        continue
+
+                    # single 模式：支持两级软打断（Audio Ducking + 附和语拒绝）或经典即时 VAD 打断
+                    prob = self.vad.is_speech(frame)
+                    if not ducking:
+                        if prob >= self.vad_threshold:
+                            vad_hits += 1
+                        else:
+                            vad_hits = 0
+
+                        if vad_hits >= self.trigger_frames:
+                            vad_hits = 0
+                            if self.backchannel_filter is None:
+                                self._trigger_barge_in(replay_preroll=True, reason="vad")
+                            else:
+                                # Stage 1: 平滑压低播报音量，不断流，0.8s 预滚喂 ASR 偷听验证
+                                ducking = True
+                                ducking_speech_ms = self.trigger_frames * FRAME_MS
+                                ducking_silence_frames = 0
+                                self._set_player_gain(self.ducking_gain)
+                                self.backchannel_filter.reset()
+                                self.asr.reset()
+                                for pf in self.ring.preroll(self.preroll_sec):
+                                    self.asr.feed(pf)
+                                self.logger.event(
+                                    "ducking_start",
+                                    turn_id=self._turn_id,
+                                    gain=self.ducking_gain,
+                                )
+                    else:
+                        # Stage 2: 偷听验证中，实时喂 ASR 并判定是附和还是实质打断
+                        self.asr.feed(frame)
+                        if prob >= self.vad_threshold:
+                            ducking_speech_ms += FRAME_MS
+                            ducking_silence_frames = 0
+                        else:
+                            ducking_silence_frames += 1
+
+                        partial_text = self.asr.partial()
+                        decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
+                        if decision == "barge_in" or ducking_speech_ms >= self.backchannel_max_ms:
+                            ducking = False
+                            self._trigger_barge_in(replay_preroll=False, reason="semantic_barge_in")
+                        elif decision == "backchannel" and (ducking_silence_frames >= 4 or self.asr.endpoint()):
+                            # 确认仅为附和语：平滑恢复 100% 音量，零卡顿继续原播报
+                            ducking = False
+                            self._set_player_gain(1.0)
+                            self.asr.reset()
+                            self.logger.event(
+                                "backchannel_ignored",
+                                turn_id=self._turn_id,
+                                text=partial_text,
+                                speech_ms=ducking_speech_ms,
+                            )
 
             # 输入流结束后等待最后一轮自然播完
             if self._turn_worker is not None:
@@ -343,9 +466,16 @@ class VoiceAssistantEngine:
             if self._tts_worker is not None:
                 self._tts_worker.join(timeout=15.0)
             self.player.wait_idle(timeout=15.0)
-            if not self._history_committed:
-                self._commit_assistant_history(interrupted=False)
+            with self._lock:
+                if self._turn is not None:
+                    self._commit_assistant_history(self._turn, interrupted=False)
         finally:
+            with self._lock:
+                if self._turn is not None and self._is_active(self._turn):
+                    self._turn.cancelled.set()
+                    self._turn.sentences.put(None)
+                    self.tts.cancel()
+                    self.dialogue.cancel()
             self.logger.event("engine_stop", total_turns=self._turn_id)
             self.player.close()
             self.mic.close()
