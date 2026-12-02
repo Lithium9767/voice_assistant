@@ -174,6 +174,37 @@ python -m dialogue.prepare_review --greedy outputs/dialogue/pi_greedy.csv --beam
 
 使用同一份 Qwen2.5-0.5B-Instruct Q4_K_M、同一组题和 CPU 4 个生成线程及 4 个提示处理线程，对比提交 `10de54a`。课程 10 道打断题正序和倒序各测一次，每轮均从 5/10 提高到 8/10，直接回答由 4 道增加到 7 道。另三组共 60 道独立题在前后两版的答全数相同。这里的延迟和内容评价来自桌面文本对照。树莓派上的首段文字、出声和停播耗时各自测量。
 
+### 阶段二板端验收
+
+在树莓派的 `pi64` 环境中进入仓库根目录。准备 ARM64 `llama-server` 和三份 Q4_K_M 权重。权重文件名、来源和 SHA-256 见 [模型清单](phase2_models.json)。将两个路径换成板上的实际位置，先跑一道题。
+
+```bash
+python3 -m dialogue.phase2_board --server ~/llama.cpp/build/bin/llama-server --models ~/models/llm --out results/pi4b-smoke --rounds 1 --case-id interrupt_08
+```
+
+单题通过后用新的输出目录运行完整对照。每款模型使用相同十题，各测两轮冷前缀和热前缀，依次启动模型。
+
+```bash
+python3 -m dialogue.phase2_board --server ~/llama.cpp/build/bin/llama-server --models ~/models/llm --out results/pi4b
+```
+
+脚本关闭思考，记录首字时间、首段可送合成的时间、服务器内存和命中的缓存 token 数。文字对照直接调用模型。首段实际出声还需录音测量。
+
+运行完成后保留三份模型 JSONL。`report.md` 汇总延迟和内存。`review.jsonl` 中的 `semantic_pass` 按各题的 `human_check` 逐条填写，再汇总答全率。
+
+```bash
+python3 -m dialogue.phase2_report results/pi4b/qwen*.jsonl --review results/pi4b/review.jsonl > results/pi4b/scored-report.md
+```
+
+半句打断联调时保存同一会话的引擎 JSONL 和实际播放录音，或可核对到文字的播放器对齐数据。确认旧轮实际播出的前缀、历史截断内容和新轮回复，再评分接话自然度。联调版本需要能回传播放进度的播放器。查看示例和验收命令。
+
+```bash
+python3 -m dialogue.phase2_half_interrupt examples
+python3 -m dialogue.phase2_half_interrupt audit observations.jsonl --engine-log session.jsonl
+```
+
+`observations.jsonl` 中将实测行标为 `source=board`，填入旧轮 `turn_id`、计划播报的 `planned_text` 和实际播出的 `played_prefix`。录音核对使用 `prefix_source=recording_review`，播放器对齐使用 `player_alignment`。同时填写 `case_id`、`next_prompt`、`required` 和 `forbidden`，可人工填写布尔值 `naturalness`。
+
 ### 初版十组情景
 
 在 Windows 笔记本的 i9-13980HX 上，四种配置分别用 4 个 CPU 线程跑了相同的 10 组打断历史。每组耗时取中位数，单位为毫秒，首段指已可交给 TTS 的文本。训练使用 RTX 4080 Laptop 和 PyTorch 2.10.0+cu128。独立解压交接包后，又用小组指定的 PyTorch 2.5.1+cpu 验证了加载、两种解码、取消和下一轮恢复。
