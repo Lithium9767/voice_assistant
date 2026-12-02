@@ -1,0 +1,6 @@
+system,threads,size_mb,load_sec,utterances,total_audio_sec,total_infer_sec,rtf,cer
+Zipformer-zh-14M int8 (2T),2,29.54,1.23,10,55.92,4.29,0.0768,0.2053
+Zipformer-zh-14M int8 + hotwords (2T),2,29.54,3.72,10,55.92,8.77,0.1568,0.1391
+"Zipformer-bilingual-zh-en (enc/joi int8 + dec fp32, 2T)",2,189.83,6.29,10,55.92,15.14,0.2708,0.1722
+Zipformer-bilingual-zh-en + hotwords (2T),2,189.83,6.22,10,55.92,17.56,0.314,0.2318
+Zipformer-zh-2025 int8 (2T),2,159.61,18.81,10,55.92,27.13,0.4851,0.1523
