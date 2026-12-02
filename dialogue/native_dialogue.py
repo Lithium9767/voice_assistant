@@ -75,6 +75,7 @@ class NativeDialogue(Dialogue):
         self._active = threading.Event()
         self._socket = None
         self._closed = False
+        self.server_pid: int | None = None
 
     def _replace_turn(self, *, start=False, close=False):
         with self._lock:
@@ -142,12 +143,24 @@ class NativeDialogue(Dialogue):
                     first += 1
                 messages = [messages[0], *messages[first:]]
 
-    def _deltas(self, messages, stop):
-        data = json.dumps({
-            "messages": messages, "stream": True, "max_tokens": self._max_tokens,
-            "temperature": 0, "seed": 4453, "stop": list(INTERRUPTED_MARKERS),
+    def raw_completion(self, messages, *, cache_prompt, seed, max_tokens=None, stats=None):
+        """Stream actual content events for a fixed chat prompt, bypassing task rules."""
+        stop = self._replace_turn(start=True)
+        return self._deltas(messages, stop, cache_prompt=cache_prompt, seed=seed,
+                            max_tokens=max_tokens, stats=stats)
+
+    def _deltas(self, messages, stop, *, max_tokens=None, cache_prompt=None,
+                seed=4453, stats=None):
+        payload = {
+            "messages": messages, "stream": True, "max_tokens": self._max_tokens if max_tokens is None else max_tokens,
+            "temperature": 0, "seed": seed, "stop": list(INTERRUPTED_MARKERS),
             "chat_template_kwargs": {"enable_thinking": False},
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        if cache_prompt is not None:
+            payload.update(cache_prompt=cache_prompt, id_slot=0)
+        if stats is not None:
+            payload["stream_options"] = {"include_usage": True}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         # HTTPConnection talks directly to the loopback socket, even under an HTTP proxy.
         connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=180)
         sock = None
@@ -180,7 +193,13 @@ class NativeDialogue(Dialogue):
                     packet = json.loads(value)
                     if packet.get("error"):
                         raise RuntimeError("本地生成中断：" + str(packet["error"])[:500])
+                    if stats is not None:
+                        for key in ("usage", "timings", "system_fingerprint"):
+                            if packet.get(key) is not None:
+                                stats[key] = packet[key]
                     for choice in packet.get("choices", []):
+                        if stats is not None and choice.get("finish_reason") is not None:
+                            stats["finish_reason"] = choice["finish_reason"]
                         text = choice.get("delta", {}).get("content")
                         if text:
                             yield text
@@ -217,14 +236,19 @@ def _wait_for_model(process, port, headers, alias, deadline):
 
 
 @contextmanager
-def open_native_dialogue(model_path, *, executable, n_threads=4, n_ctx=2048, max_tokens=96, startup_timeout=180):
+def open_native_dialogue(model_path, *, executable, n_threads=4, n_threads_batch=None,
+                         n_ctx=2048, max_tokens=96, startup_timeout=180, batch_size=None):
     """Start and own a local llama.cpp b12651-compatible server until the context exits."""
     model = Path(model_path).resolve(strict=True)
     binary = Path(executable).resolve(strict=True)
     if not binary.is_file() or not model.is_file():
         raise ValueError("请提供 GGUF 和 llama-server 可执行文件的路径。")
-    if n_threads < 1 or max_tokens < 1 or n_ctx <= max_tokens + 64 or startup_timeout <= 0:
+    if n_threads_batch is None:
+        n_threads_batch = n_threads
+    if min(n_threads, n_threads_batch, max_tokens) < 1 or n_ctx <= max_tokens + 64 or startup_timeout <= 0:
         raise ValueError("推理线程、加载超时和生成长度应为正数，上下文应能容纳输入及输出。")
+    if batch_size is not None and batch_size < 1:
+        raise ValueError("batch_size must be positive")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -237,12 +261,15 @@ def open_native_dialogue(model_path, *, executable, n_threads=4, n_ctx=2048, max
             str(binary), "-m", str(model), "--offline", "--no-webui",
             "--host", "127.0.0.1", "--port", str(port), "--api-key-file", str(key_file),
             "--alias", alias, "--parallel", "1", "-ngl", "0", "--ctx-size", str(n_ctx),
-            "--threads", str(n_threads), "--threads-batch", str(n_threads), "--jinja",
+            "--threads", str(n_threads), "--threads-batch", str(n_threads_batch), "--jinja",
             "--reasoning", "off", "--reasoning-format", "deepseek", "--reasoning-budget", "0",
         ]
+        if batch_size is not None:
+            args.extend(["--batch-size", str(batch_size)])
         process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         service = NativeDialogue(port, key, max_tokens, n_ctx=n_ctx)
+        service.server_pid = process.pid
         try:
             _wait_for_model(process, port, service._headers, alias, time.monotonic() + startup_timeout)
             yield service
