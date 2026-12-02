@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import time
+from pathlib import Path
 
 from core.config import DEFAULT_CONFIG_PATH, RuntimeConfig, load_config
 from core.engine import VoiceAssistantEngine
@@ -20,11 +21,29 @@ from core.logger import EventLogger
 from eval.analyze_logs import analyze_jsonl
 
 
-def build_models(config: RuntimeConfig | None = None):
+def build_tts(sherpa_root, *, live: bool = False):
+    from tts.sherpa_tts import SherpaMatchaTTS, SherpaVitsTTS
+
+    if live:
+        model_dir = Path(sherpa_root) / "matcha-icefall-zh-baker"
+        if all((model_dir / name).is_file() for name in SherpaMatchaTTS.MODEL_FILES):
+            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz)...", flush=True)
+            tts = SherpaMatchaTTS(model_dir, num_threads=4)
+            tts.warmup()
+            return tts
+
+    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
+    return SherpaVitsTTS(
+        os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
+        num_threads=4,
+        default_sid=21,
+    )
+
+
+def build_models(config: RuntimeConfig | None = None, *, live: bool = False):
     from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
     from dialogue.local_llm import LocalLlamaDialogue
     from qa.local_qa import DEFAULT_FAQ, IntentRouter, LocalQA
-    from tts.sherpa_tts import SherpaVitsTTS
 
     config = config or load_config()
     sherpa_root = os.path.expanduser("~/models/sherpa")
@@ -44,10 +63,11 @@ def build_models(config: RuntimeConfig | None = None):
         num_threads=2,
     )
 
-    print("[Init] Loading the D2 FAQ (BM25) and calibrated intent router...", flush=True)
+    print(f"[Init] Loading the D2 FAQ ({config.qa_backend}) and calibrated intent router...", flush=True)
     if not DEFAULT_FAQ.is_file():
         raise FileNotFoundError(f"Missing the integrated D2 FAQ: {DEFAULT_FAQ}")
-    qa = LocalQA(backend="bm25")
+    qa = LocalQA(backend=config.qa_backend, threads=config.qa_threads, model_dir=os.path.expanduser(
+        os.environ.get("QA_BGE_MODEL_DIR", "~/models/bge-small-zh-v1.5")))
     router = IntentRouter(qa=qa)
 
     print("[Init] Loading local Qwen2.5-0.5B-Instruct (4 threads, repeat_penalty=1.18 + warmup)...", flush=True)
@@ -60,12 +80,7 @@ def build_models(config: RuntimeConfig | None = None):
         warmup=True,
     )
 
-    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
-    tts = SherpaVitsTTS(
-        os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
-        num_threads=4,
-        default_sid=21,
-    )
+    tts = build_tts(sherpa_root, live=live)
     print(f"[Init] All 5 offline models ready in {time.perf_counter() - t0:.2f} s!", flush=True)
     return vad, asr, router, qa, dialogue, tts
 
@@ -141,12 +156,34 @@ def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
     print("\nSaved assistant playback audio to: outputs/pi_offline_reply.wav")
 
 
+def live_options(config, qa, dialogue):
+    from qa.fusion import RetrieveThenGenerate
+    from qa.kws import WakeWordSpotter
+
+    options = dict(config.engine_options)
+    duplex = config.duplex_options
+    options.update(mode=duplex["mode"], ducking_gain=duplex["ducking_gain"],
+                   backchannel_max_ms=duplex["backchannel_max_ms"])
+    if duplex["mode"] == "multi" or duplex["kws_enabled"]:
+        options["kws"] = WakeWordSpotter(
+            os.environ.get("QA_KWS_MODEL_DIR", "~/models/kws"),
+            Path(__file__).resolve().parent / "qa" / "data" / "wakeword.txt",
+            threads=1,
+            accepted_words={"你好小派"},
+        )
+        options["idle_wakeup"] = True
+    if config.qa_polish:
+        options["qa_reply_stream"] = RetrieveThenGenerate(qa, dialogue).stream_accepted
+    return options
+
+
 def run_live(config: RuntimeConfig | None = None) -> None:
     from asr.sherpa_asr import SoundDeviceMic
     from tts.sherpa_tts import SoundDevicePlayer
 
     config = config or load_config()
-    vad, asr, router, qa, dialogue, tts = build_models(config)
+    vad, asr, router, qa, dialogue, tts = build_models(config, live=True)
+    options = live_options(config, qa, dialogue)
     mic = SoundDeviceMic()
     player = SoundDevicePlayer(sample_rate=tts.sample_rate)
     log_path = str(config.log_dir / f"pi_live_{int(time.time())}.jsonl")
@@ -162,9 +199,10 @@ def run_live(config: RuntimeConfig | None = None) -> None:
         tts=tts,
         player=player,
         logger=logger,
-        **config.engine_options,
+        **options,
     )
-    print("\n>>> [LIVE MODE] 请对着麦克风说话（播放时直接开口即可打断，Ctrl+C 退出）...", flush=True)
+    instruction = "请说“你好小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
+    print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
     try:
         engine.run()
     except KeyboardInterrupt:

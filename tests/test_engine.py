@@ -73,6 +73,27 @@ class EngineTurnTests(unittest.TestCase):
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
 
+    def test_faq_polish_requires_both_gates_and_multi_returns_to_idle(self):
+        calls = []
+        def polish(answer, score, margin, history):
+            calls.append((answer, score, margin))
+            yield "已润色。"
+
+        self.engine.mode = "multi"
+        self.engine.idle_wakeup = True
+        self.engine.qa_reply_stream = polish
+        self.engine.qa_margin_threshold = 0.1
+        self.engine.router = SimpleNamespace(route=lambda text: "qa")
+        self.engine.qa = SimpleNamespace(answer=lambda text: ("标准答案", 0.9, 0.2 if text == "命中" else 0.01))
+        for index, text in enumerate(("命中", "低分差")):
+            self.engine._start_turn(text)
+            self.wait(self.player.waiting[index])
+            worker = self.engine._tts_worker
+            self.player.resume[index].set()
+            self.join(worker)
+        self.assertEqual(calls, [("标准答案", 0.9, 0.2)])
+        self.assertEqual(self.engine.state.value, "IDLE")
+
     def test_consecutive_interruptions_keep_history_and_reject_old_callbacks(self):
         old_workers = []
         for index, question in enumerate(("第一轮", "第二轮")):

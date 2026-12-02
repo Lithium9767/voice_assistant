@@ -24,6 +24,9 @@ class RuntimeConfig:
         "backchannel_max_ms": 700,
         "kws_enabled": False,
     })
+    qa_backend: str = "bm25"
+    qa_polish: bool = False
+    qa_threads: int = 4
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
@@ -89,4 +92,11 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
         "backchannel_max_ms": backchannel_max_ms,
         "kws_enabled": kws_enabled,
     }
-    return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser(), duplex_options)
+    backend = setting("qa", "backend", "bm25")
+    if backend not in {"bm25", "bge", "hybrid"}:
+        raise ValueError(f"{path}: qa.backend must be bm25, bge or hybrid")
+    qa_threads = setting("qa", "threads", 4)
+    if qa_threads < 1:
+        raise ValueError(f"{path}: qa.threads must be positive")
+    return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser(),
+                         duplex_options, backend, setting("qa", "polish", False), qa_threads)

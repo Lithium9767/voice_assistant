@@ -1,0 +1,10 @@
+# Member 4 board profile. Unspecified audio and streaming settings use the engine defaults.
+duplex:
+  mode: multi
+  kws_enabled: true
+qa:
+  backend: bge
+  threads: 1
+  score_threshold: 0.65
+  margin_threshold: 0.10
+  polish: true

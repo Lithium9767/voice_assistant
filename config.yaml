@@ -17,6 +17,8 @@ streaming:
   min_first_chunk_chars: 4       # 首块最短字数，避免单字切分
 
 qa:
+  backend: bm25             # bm25 / bge / hybrid；后两项读取板端 BGE 模型
+  polish: false             # true 时使用本地对话模型润色通过阈值的 FAQ 答案
   score_threshold: 0.65     # QA 可答置信度阈值（低于阈值回退至对话模型）
   margin_threshold: 0.10    # Top1 与 Top2 的最小间隔
 

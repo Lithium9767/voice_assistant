@@ -23,26 +23,8 @@ def _find_one(pattern: str) -> str:
     return hits[0]
 
 
-class SherpaVitsTTS(TTS):
-    """基于 vits-icefall-zh-aishell3 的快速中文合成（Pi 4 实测 4 线程 RTF=0.227，短首块 0.38s）。"""
-
-    def __init__(self, model_dir: str, num_threads: int = 4, default_sid: int = 21, speed: float = 1.0):
-        model = _find_one(os.path.join(model_dir, "*.onnx"))
-        lexicon = _find_one(os.path.join(model_dir, "lexicon.txt"))
-        tokens = _find_one(os.path.join(model_dir, "tokens.txt"))
-
-        cfg = sherpa_onnx.OfflineTtsConfig(
-            model=sherpa_onnx.OfflineTtsModelConfig(
-                vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                    model=model,
-                    lexicon=lexicon,
-                    tokens=tokens,
-                ),
-                provider="cpu",
-                num_threads=num_threads,
-            ),
-            max_num_sentences=1,
-        )
+class _SherpaTTS(TTS):
+    def __init__(self, cfg, default_sid: int, speed: float):
         self._tts = sherpa_onnx.OfflineTts(cfg)
         self._sr = int(self._tts.sample_rate)
         self.default_sid = default_sid
@@ -54,6 +36,11 @@ class SherpaVitsTTS(TTS):
     @property
     def sample_rate(self) -> int:
         return self._sr
+
+    def warmup(self, text: str = "你好") -> None:
+        text = text.strip()
+        if text:
+            self._tts.generate(text, sid=self.default_sid, speed=self.speed)
 
     def synth(self, sentence: str, sid: int = -1) -> Iterator[np.ndarray]:
         # A cancelled worker may still be returning from sherpa's blocking
@@ -89,6 +76,51 @@ class SherpaVitsTTS(TTS):
         with self._generation_lock:
             self._generation += 1
             self._cancel.set()
+
+
+class SherpaVitsTTS(_SherpaTTS):
+    """基于 vits-icefall-zh-aishell3 的快速中文合成（Pi 4 实测 4 线程 RTF=0.227，短首块 0.38s）。"""
+
+    def __init__(self, model_dir: str, num_threads: int = 4, default_sid: int = 21, speed: float = 1.0):
+        model = _find_one(os.path.join(model_dir, "*.onnx"))
+        lexicon = _find_one(os.path.join(model_dir, "lexicon.txt"))
+        tokens = _find_one(os.path.join(model_dir, "tokens.txt"))
+
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                vits=sherpa_onnx.OfflineTtsVitsModelConfig(
+                    model=model,
+                    lexicon=lexicon,
+                    tokens=tokens,
+                ),
+                provider="cpu",
+                num_threads=num_threads,
+            ),
+            max_num_sentences=1,
+        )
+        super().__init__(cfg, default_sid, speed)
+
+
+class SherpaMatchaTTS(_SherpaTTS):
+    """Chinese single-speaker Matcha-Baker with the 22.05 kHz Vocos vocoder."""
+
+    MODEL_FILES = ("model-steps-3.onnx", "vocos-22khz-univ.onnx", "lexicon.txt", "tokens.txt")
+
+    def __init__(self, model_dir, num_threads: int = 4, speed: float = 1.0):
+        acoustic_model, vocoder, lexicon, tokens = (
+            os.path.join(model_dir, name) for name in self.MODEL_FILES
+        )
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                matcha=sherpa_onnx.OfflineTtsMatchaModelConfig(
+                    acoustic_model=acoustic_model, vocoder=vocoder, lexicon=lexicon, tokens=tokens,
+                ),
+                provider="cpu",
+                num_threads=num_threads,
+            ),
+            max_num_sentences=1,
+        )
+        super().__init__(cfg, default_sid=0, speed=speed)
 
 
 class SoundDevicePlayer(Player):

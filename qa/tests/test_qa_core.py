@@ -18,7 +18,26 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
+
+
+class TestWakeWordFilter(unittest.TestCase):
+    def test_competing_pronunciation_is_consumed_without_waking_engine(self):
+        import numpy as np
+        from qa.kws import WakeWordSpotter
+
+        detector = WakeWordSpotter.__new__(WakeWordSpotter)
+        detector._pending = np.empty(0, dtype=np.float32)
+        detector.stream = Mock()
+        detector.spotter = Mock()
+        detector.accepted_words = {"你好小派"}
+        detector.spotter.is_ready.side_effect = [True, False, True, False]
+        detector.spotter.get_result.side_effect = ["你好小白", "你好小派"]
+        block = np.zeros(1600, dtype=np.int16)
+        self.assertIsNone(detector.feed(block))
+        self.assertEqual(detector.feed(block), "你好小派")
+        self.assertEqual(detector.spotter.reset_stream.call_count, 2)
 
 
 @contextlib.contextmanager

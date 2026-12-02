@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import queue
 import threading
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
@@ -86,12 +87,14 @@ class VoiceAssistantEngine:
         ducking_gain: float = 0.3,
         backchannel_max_ms: int = 700,
         idle_wakeup: bool = False,
+        qa_reply_stream: Callable[[str, float, float, Sequence[TurnMessage]], Iterator[str]] | None = None,
     ):
         self.mic = mic
         self.vad = vad
         self.asr = asr
         self.router = router
         self.qa = qa
+        self.qa_reply_stream = qa_reply_stream
         self.dialogue = dialogue
         self.tts = tts
         self.player = player
@@ -216,24 +219,31 @@ class VoiceAssistantEngine:
                 turn.sentences.put((self._next_sentence_id, sentence))
 
         try:
+            accepted_answer = None
             route = self.router.route(user_text)
             self.logger.event("route_done", turn_id=turn.number, route=route, text=user_text)
             if route == "qa" and not turn.cancelled.is_set():
                 answer, score, margin = self.qa.answer(user_text)
                 self.logger.event("qa_result", turn_id=turn.number, score=score, margin=margin)
                 if answer and score >= self.qa_score_threshold and margin >= self.qa_margin_threshold:
-                    if self.streaming:
+                    if self.qa_reply_stream is not None:
+                        accepted_answer = answer
+                    elif self.streaming:
                         for sentence in splitter.feed(answer) + splitter.flush():
                             emit_sentence(sentence)
+                        return
                     else:
                         emit_sentence(answer)
-                    return
+                        return
 
             chunks: list[str] = []
             with self._dialogue_lock:
                 if turn.cancelled.is_set():
                     return
-                stream = self.dialogue.stream(history_snapshot, user_text)
+                if accepted_answer is not None:
+                    stream = self.qa_reply_stream(accepted_answer, score, margin, history_snapshot)
+                else:
+                    stream = self.dialogue.stream(history_snapshot, user_text)
                 try:
                     for delta in stream:
                         if turn.cancelled.is_set():
@@ -302,8 +312,8 @@ class VoiceAssistantEngine:
                 )
             self._commit_assistant_history(turn, interrupted=False)
             self.asr.reset()
-            self.state = State.LISTENING
-            self.logger.event("state_change", turn_id=turn.number, state=State.LISTENING.value)
+            self.state = State.IDLE if self.mode == "multi" and self.idle_wakeup else State.LISTENING
+            self.logger.event("state_change", turn_id=turn.number, state=self.state.value)
 
     def _set_player_gain(self, gain: float) -> None:
         fn = getattr(self.player, "set_gain", None)

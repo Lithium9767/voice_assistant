@@ -127,6 +127,12 @@ class RetrieveThenGenerate:
     def build_prompt(self, result: FusionResult) -> str:
         return POLISH_PROMPT.format(answer=result.answer, max_chars=self.max_chars)
 
+    def stream_accepted(self, answer: str, score: float, margin: float,
+                        history: Sequence[TurnMessage]) -> Iterator[str]:
+        """Polish an answer already accepted by the engine's score and margin gates."""
+        result = FusionResult("qa", answer, score, margin, "retrieval")
+        yield from self.stream_polish(result, history)
+
     # -- 阶段二：润色（流式） --
     def stream_polish(self, result: FusionResult, history: Sequence[TurnMessage] = ()) -> Iterator[str]:
         """把检索答案交给对话模型逐块改写；模型不可用或输出为空时退回原文。"""
