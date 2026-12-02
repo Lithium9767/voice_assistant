@@ -12,8 +12,12 @@ from core.interfaces import Dialogue, TurnMessage
 from .context_view import record_messages, term_stream, TERM_ONLY
 from .exact_edit import CLOCK, DAY
 from .explicit_reply import explicit_reply
+from .profiles import SMALL_MODEL_PROMPT
 from .spoken_output import INTERRUPTED_MARKERS, _spoken_chunks
-from .turn_guidance import evidence_request, standalone_request, translation_source, turn_guidance
+from .turn_guidance import (
+    evidence_request, independent_question, remaining_ingredient_request,
+    standalone_request, translation_source, turn_guidance,
+)
 
 DEFAULT_SYSTEM_PROMPT = (
     "你是中文语音助手。只回答用户最新的请求。改口时以新要求为准，保留其余已知细节；"
@@ -67,6 +71,8 @@ class LocalLlamaDialogue(Dialogue):
             verbose=False,
         )
         metadata = getattr(self._llm, "metadata", {})
+        self._light_qwen = (metadata.get("general.architecture") == "qwen2"
+                            and bool(re.search(r"\bqwen2(?:\.5)?[- _]0\.5b\b", metadata.get("general.name", ""), re.I)))
         if metadata.get("general.architecture") == "qwen3":
             # Apply the model publisher's non-thinking branch before decoding the first token.
             from llama_cpp.llama_chat_format import Jinja2ChatFormatter
@@ -134,7 +140,7 @@ class LocalLlamaDialogue(Dialogue):
 
     def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
         cancelled = self._begin_turn()
-        fresh = standalone_request(text)
+        fresh = independent_question(history, text) if self._light_qwen else standalone_request(text)
         if fresh is not None:
             history, text = (), fresh
         exact = explicit_reply(history, text)
@@ -148,6 +154,13 @@ class LocalLlamaDialogue(Dialogue):
         if evidence is not None:
             return self._generate([{"role": "system", "content": self.system_prompt},
                                    {"role": "user", "content": evidence}], cancelled)
+        if self._light_qwen and self.system_prompt in (DEFAULT_SYSTEM_PROMPT, SMALL_MODEL_PROMPT):
+            recipe = remaining_ingredient_request(history, text)
+            if recipe is not None:
+                return self._generate([
+                    {"role": "system", "content": "用一两句中文回答用户最后的问题。照用户确认的事实说，缺什么就问什么。"},
+                    {"role": "user", "content": recipe},
+                ], cancelled)
         user_question = text
         details = _unchanged_details(history, text)
         guidance = turn_guidance(history, text)

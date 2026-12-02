@@ -13,6 +13,30 @@ def assistant(text, interrupted=False):
 
 
 class OrderedChoiceTests(unittest.TestCase):
+    def test_reselects_spoken_name_and_preserves_entire_sentence(self):
+        for menu, old, new in (
+            ("可以叫墨松，也可以叫柳青。", "墨松", "柳青"),
+            ("你可以叫我“青竹”，还可以叫我“麦芽”。", "青竹", "麦芽"),
+            ('可以叫它"Oak"，也可以叫它"Pine"。', "Oak", "Pine"),
+        ):
+            with self.subTest(menu=menu):
+                history = [user("给个昵称吧。"), assistant(menu), user("先用第一个起草开场。"),
+                           assistant(f"各位早上好，欢迎来到{old}的节目。【被用户打断】", True)]
+                reply = exact_choice_reply(history, "等一下，换成你刚才提的第二个，帮我重新说一整句。")
+                self.assertEqual(reply, f"各位早上好，欢迎来到{new}的节目。")
+
+    def test_speaker_reference_and_open_lists(self):
+        request = "选你之前说过的第二个名字。"
+        self.assertIsNone(exact_choice_reply([user("候选昵称是麦苗、青山。")], request))
+        for menu in ("比如可以叫麦苗，也可以叫青山。", "可以叫麦苗，也可以叫芦苇等等。",
+                     "可以叫麦苗，也可以叫芦苇。还有别的备选。", "可以叫我麦苗，也可以叫她竹叶。",
+                     "可以叫麦苗，也可以叫芦苇或青山。", "可以叫麦苗，也可以叫青山……"):
+            with self.subTest(menu=menu):
+                self.assertIsNone(exact_choice_reply([user("给个昵称吧。"), assistant(menu)], request))
+        history = [user("给个昵称吧。"), assistant("可以叫麦苗，也可以叫青山。"),
+                   user("先用第一个。"), assistant("你好，我叫麦苗。")]
+        self.assertIsNone(exact_choice_reply(history, "换成你刚才提的第二个名字，重说整句，加个新结尾。"))
+
     def test_explicit_ordinal_from_closed_two_item_and_list(self):
         self.assertEqual(exact_choice_reply([user("候选名字是青禾和石桥。")], "请用第二个名字。"), "石桥。")
         self.assertEqual(exact_choice_reply([user("三个选项依次是青禾、石桥、南山。")], "请选第３项。"), "南山。")
