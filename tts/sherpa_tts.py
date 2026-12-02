@@ -138,6 +138,13 @@ class SoundDevicePlayer(Player):
         self._stop_event = threading.Event()
         self._idle_event = threading.Event()
         self._idle_event.set()
+        self._state_lock = threading.Lock()
+        self._gain = 1.0
+        self._target_gain = 1.0
+        self._gain_ramp_samples = max(1, int(sample_rate * 0.04))
+        self._sentence_totals: dict[int, int] = {}
+        self._sentence_played: dict[int, int] = {}
+        self._current_sentence: tuple[int | None, str] = (None, "")
         self._stream = sd.OutputStream(
             samplerate=sample_rate,
             channels=1,
@@ -155,7 +162,11 @@ class SoundDevicePlayer(Player):
     def play(self, chunk: np.ndarray, sentence_id: int | None = None, sentence_text: str = "") -> None:
         self._idle_event.clear()
         self._flush_event.clear()
-        self._q.put(("chunk", chunk.astype(np.float32), sentence_id, sentence_text))
+        audio = chunk.astype(np.float32, copy=False).reshape(-1)
+        if sentence_id is not None:
+            with self._state_lock:
+                self._sentence_totals[sentence_id] = self._sentence_totals.get(sentence_id, 0) + len(audio)
+        self._q.put(("chunk", audio, sentence_id, sentence_text))
 
     def mark_sentence_end(self, sentence_id: int, sentence_text: str) -> None:
         self._idle_event.clear()
@@ -168,7 +179,25 @@ class SoundDevicePlayer(Player):
                 self._q.get_nowait()
             except queue.Empty:
                 break
+        with self._state_lock:
+            self._sentence_totals.clear()
+            self._sentence_played.clear()
+            self._current_sentence = (None, "")
         self._idle_event.set()
+
+    def set_gain(self, gain: float) -> None:
+        with self._state_lock:
+            self._target_gain = min(1.0, max(0.0, float(gain)))
+
+    def current_sentence_progress(self) -> tuple[int | None, str, float]:
+        with self._state_lock:
+            sid, text = self._current_sentence
+            if sid is None:
+                return (None, "", 0.0)
+            total = self._sentence_totals.get(sid, 0)
+            played = self._sentence_played.get(sid, 0)
+            ratio = played / total if total else 0.0
+            return (sid, text, min(1.0, max(0.0, ratio)))
 
     def wait_idle(self, timeout: float | None = None) -> None:
         self._idle_event.wait(timeout=timeout)
@@ -194,7 +223,28 @@ class SoundDevicePlayer(Player):
             if kind == "chunk":
                 if self._flush_event.is_set():
                     continue
-                self._stream.write(payload.reshape(-1, 1))
+                with self._state_lock:
+                    self._current_sentence = (sid, stext)
+                blocksize = max(1, int(self.sample_rate * 0.02))
+                for start in range(0, len(payload), blocksize):
+                    if self._flush_event.is_set() or self._stop_event.is_set():
+                        break
+                    block = payload[start : start + blocksize]
+                    with self._state_lock:
+                        gain_start = self._gain
+                        gain_end = self._target_gain
+                        ramp = self._gain_ramp_samples
+                        self._gain = gain_start + (gain_end - gain_start) * min(len(block) / ramp, 1.0)
+                    if abs(gain_end - gain_start) > 1e-6:
+                        positions = np.arange(1, len(block) + 1, dtype=np.float32)
+                        gains = gain_start + (gain_end - gain_start) * np.minimum(positions / ramp, 1.0)
+                        block = block * gains
+                    else:
+                        block = block * gain_end
+                    self._stream.write(block.reshape(-1, 1))
+                    if sid is not None:
+                        with self._state_lock:
+                            self._sentence_played[sid] = self._sentence_played.get(sid, 0) + len(block)
             elif kind == "end":
                 if not self._flush_event.is_set() and self._cb is not None:
                     self._cb(sid, stext)
@@ -215,6 +265,13 @@ class OfflineRecordingPlayer(Player):
         self._stop_event = threading.Event()
         self._idle_event = threading.Event()
         self._idle_event.set()
+        self._state_lock = threading.Lock()
+        self._gain = 1.0
+        self._target_gain = 1.0
+        self._gain_ramp_samples = max(1, int(sample_rate * 0.04))
+        self._sentence_totals: dict[int, int] = {}
+        self._sentence_played: dict[int, int] = {}
+        self._current_sentence: tuple[int | None, str] = (None, "")
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
@@ -224,7 +281,11 @@ class OfflineRecordingPlayer(Player):
     def play(self, chunk: np.ndarray, sentence_id: int | None = None, sentence_text: str = "") -> None:
         self._idle_event.clear()
         self._flush_event.clear()
-        self._q.put(("chunk", chunk.astype(np.float32), sentence_id, sentence_text))
+        audio = chunk.astype(np.float32, copy=False).reshape(-1)
+        if sentence_id is not None:
+            with self._state_lock:
+                self._sentence_totals[sentence_id] = self._sentence_totals.get(sentence_id, 0) + len(audio)
+        self._q.put(("chunk", audio, sentence_id, sentence_text))
 
     def mark_sentence_end(self, sentence_id: int, sentence_text: str) -> None:
         self._idle_event.clear()
@@ -237,7 +298,25 @@ class OfflineRecordingPlayer(Player):
                 self._q.get_nowait()
             except queue.Empty:
                 break
+        with self._state_lock:
+            self._sentence_totals.clear()
+            self._sentence_played.clear()
+            self._current_sentence = (None, "")
         self._idle_event.set()
+
+    def set_gain(self, gain: float) -> None:
+        with self._state_lock:
+            self._target_gain = min(1.0, max(0.0, float(gain)))
+
+    def current_sentence_progress(self) -> tuple[int | None, str, float]:
+        with self._state_lock:
+            sid, text = self._current_sentence
+            if sid is None:
+                return (None, "", 0.0)
+            total = self._sentence_totals.get(sid, 0)
+            played = self._sentence_played.get(sid, 0)
+            ratio = played / total if total else 0.0
+            return (sid, text, min(1.0, max(0.0, ratio)))
 
     def wait_idle(self, timeout: float | None = None) -> None:
         self._idle_event.wait(timeout=timeout)
@@ -267,6 +346,8 @@ class OfflineRecordingPlayer(Player):
             if kind == "chunk":
                 if self._flush_event.is_set():
                     continue
+                with self._state_lock:
+                    self._current_sentence = (sid, stext)
                 played = 0
                 step = max(1, int(self.sample_rate * 0.01))
                 while played < len(payload):
@@ -277,8 +358,22 @@ class OfflineRecordingPlayer(Player):
                     if self._flush_event.is_set() or self._stop_event.is_set():
                         break
                     played += current
+                    if sid is not None:
+                        with self._state_lock:
+                            self._sentence_played[sid] = self._sentence_played.get(sid, 0) + current
                 if played:
-                    self._recorded.append(payload[:played].copy())
+                    with self._state_lock:
+                        gain_start = self._gain
+                        gain_end = self._target_gain
+                        self._gain = gain_start + (gain_end - gain_start) * min(played / self._gain_ramp_samples, 1.0)
+                    recorded = payload[:played].copy()
+                    if abs(gain_end - gain_start) > 1e-6:
+                        positions = np.arange(1, played + 1, dtype=np.float32)
+                        gains = gain_start + (gain_end - gain_start) * np.minimum(positions / self._gain_ramp_samples, 1.0)
+                        recorded *= gains
+                    else:
+                        recorded *= gain_end
+                    self._recorded.append(recorded)
             elif kind == "end":
                 if not self._flush_event.is_set() and self._cb is not None:
                     self._cb(sid, stext)
