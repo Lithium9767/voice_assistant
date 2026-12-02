@@ -1,0 +1,21 @@
+[Unit]
+Description=Voice Assistant ReSpeaker echo cancellation for ReSpeaker headphone jack
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+ExecStartPre=/usr/bin/timeout 30 /bin/sh -c 'until /usr/bin/pw-link -i | /usr/bin/grep -Fxq alsa_output.platform-soc_sound.multichannel-output:playback_FL; do /usr/bin/sleep 0.25; done'
+ExecStartPre=-/usr/bin/amixer -q -c seeed8micvoicec sset Headphone 63
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC1 PGA gain" 18
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC2 PGA gain" 18
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC3 PGA gain" 18
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC4 PGA gain" 18
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC5 PGA gain" 18
+ExecStartPre=/usr/bin/amixer -q -c seeed8micvoicec sset "ADC6 PGA gain" 18
+ExecStart=/usr/bin/pipewire -c %h/.config/voice_assistant/aec-headphone-jack.conf
+ExecStartPost=/usr/bin/timeout 12 %h/.config/voice_assistant/set-speaker-level.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

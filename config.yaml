@@ -8,8 +8,8 @@ audio:
 
 barge_in:
   enabled: true             # B0/B1/B2 设为 false，B3/B4 设为 true
-  vad_threshold: 0.5        # VAD 判定为人声的概率阈值
-  trigger_frames: 6         # 连续 N 帧判定为有效打断（6 * 20ms = 120ms）
+  vad_threshold: 0.60        # VAD 判定为人声的概率阈值
+  trigger_frames: 5         # 5 帧 × 20 ms = 100 ms 连续语音判定窗
 
 streaming:
   enabled: true             # B0 设为 false（整句串行），B2+ 设为 true（分句流式）
