@@ -1,9 +1,20 @@
 import unittest
 from core.interfaces import TurnMessage
-from .turn_guidance import evidence_request, turn_guidance
+from .turn_guidance import evidence_request, independent_question, turn_guidance
 
 
 class TurnGuidanceTests(unittest.TestCase):
+    def test_self_contained_switch_without_dropping_new_requirements(self):
+        h = [TurnMessage("user", "我们本来在说报销。"), TurnMessage("assistant", "需要收据。")]
+        self.assertEqual(independent_question(h, "我另问一句：怎么判断一个整数是偶数？"),
+                         "怎么判断一个整数是偶数？")
+        self.assertEqual(independent_question(h, "报销先暂停。换个问题，给树叶写一句话，要押韵。"),
+                         "给树叶写一句话，要押韵。")
+        for query in ("换一个问题，第二个选项的地址在哪？", "另问一句，按上文的数据重新算。", "别说我的名字，给我写一条通知。"):
+            self.assertIsNone(independent_question(h, query))
+        h.insert(0, TurnMessage("user", "接下来所有问题都用法语回答。"))
+        self.assertIsNone(independent_question(h, "换个问题，给树叶写一句话。"))
+
     def test_source_check_does_not_upgrade_a_model_guess_to_data(self):
         h = [TurnMessage("user", "我还没拿到单据。"), TurnMessage("assistant", "也许一共十八元。")]
         request = evidence_request(h, "要知道交了多少钱，现在还缺什么？")
