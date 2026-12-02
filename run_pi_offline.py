@@ -65,6 +65,7 @@ def build_models(config: RuntimeConfig | None = None):
         os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
         num_threads=4,
         default_sid=21,
+        warmup=True,
     )
     print(f"[Init] All 5 offline models ready in {time.perf_counter() - t0:.2f} s!", flush=True)
     return vad, asr, router, qa, dialogue, tts
