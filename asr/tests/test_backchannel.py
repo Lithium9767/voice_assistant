@@ -70,6 +70,12 @@ class TestRuleBackchannelFilter(unittest.TestCase):
         self.assertEqual(self.filt.classify("嗯嗯", 700.0), "barge_in")
         self.assertEqual(self.filt.classify("", 700.0), "barge_in")
 
+    def test_default_timeout_on_twenty_millisecond_frames(self):
+        filt = RuleBackchannelFilter()
+        self.assertEqual(filt.classify("对对对", 840), "backchannel")
+        self.assertEqual(filt.classify("对对对", 860), "barge_in")
+        self.assertEqual(filt.classify("不对", 100), "barge_in")
+
     def test_empty_partial_short_speech_is_undecided(self):
         self.assertEqual(self.filt.classify("", 200.0), "undecided")
         self.assertEqual(self.filt.classify("，。 ", 300.0), "undecided")

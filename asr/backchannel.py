@@ -5,7 +5,7 @@
   于 300–500 ms 内以 < 0.1 ms CPU 开销区分「附和语」与「实质插话」：
   - D6-A 附和语（嗯/嗯嗯/好的/对对对/明白/知道了/行/哦好的等）：返回 'backchannel'，
     引擎待人声结束后平滑恢复 100% 音量，零卡顿续播（目标误打断率 < 10%）；
-  - D6-B 实质插话（等一下/停一下/不对/先去加油站等）或持续超过 max_ms（默认 700 ms）：
+  - D6-B 实质插话（等一下/停一下/不对/先去加油站等）或累计人声达到 max_ms：
     立即返回 'barge_in'，触发清队列停播与新指令接管（目标召回率 >= 95%）。
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Sequence, Set, Tuple
 
+from core import DEFAULT_BACKCHANNEL_MAX_MS
 from core.interfaces import BackchannelDecision, BackchannelFilter
 
 _CLEAN_RE = re.compile(r"[\s，。！？、；：“”‘’（）()《》【】\[\],.!?;:'\"\-—_~～]+")
@@ -65,7 +66,7 @@ DEFAULT_BACKCHANNEL_ATOMS: Tuple[str, ...] = (
     "是",
 )
 
-# 明确否定 / 强打断词（绝不能误判为附和，命中后无需等待 700ms 直接触发 barge_in）
+# 明确否定或强打断词，命中后立即触发 barge_in。
 DEFAULT_BARGE_IN_KEYWORDS: Tuple[str, ...] = (
     "不对",
     "不好",
@@ -119,7 +120,7 @@ class RuleBackchannelFilter(BackchannelFilter):
     def __init__(
         self,
         *,
-        max_ms: float = 700.0,
+        max_ms: float = DEFAULT_BACKCHANNEL_MAX_MS,
         max_backchannel_chars: int = 6,
         enable_homophone_norm: bool = True,
         extra_backchannels: Iterable[str] = (),
@@ -178,7 +179,7 @@ class RuleBackchannelFilter(BackchannelFilter):
 
     def classify(self, partial_text: str, speech_ms: float) -> BackchannelDecision:
         """返回 'backchannel' | 'barge_in' | 'undecided'。"""
-        # 1. 时长硬门控：连续人声达到或超过阈值直接判为实质打断
+        # 1. 时长硬门控：累计人声达到或超过阈值直接判为实质打断
         if speech_ms >= self.max_ms:
             return "barge_in"
 

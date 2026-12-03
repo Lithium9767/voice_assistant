@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
 
+from core import DEFAULT_BACKCHANNEL_MAX_MS
 from core.audio_ring import AudioRingBuffer
 from core.interfaces import (
     ASR,
@@ -38,6 +39,10 @@ from core.interfaces import (
 )
 from core.logger import EventLogger
 from core.sentence_splitter import StreamingSentenceSplitter
+
+
+# An undecoded sound needs only the existing 700 ms of trailing silence for ASR.
+MAX_EMPTY_TRANSCRIPT_SILENCE_MS = 700
 
 
 class State(str, Enum):
@@ -85,7 +90,7 @@ class VoiceAssistantEngine:
         backchannel_filter: BackchannelFilter | None = None,
         kws: WakeWordDetector | None = None,
         ducking_gain: float = 0.3,
-        backchannel_max_ms: int = 700,
+        backchannel_max_ms: int = DEFAULT_BACKCHANNEL_MAX_MS,
         idle_wakeup: bool = False,
         qa_reply_stream: Callable[[str, float, float, Sequence[TurnMessage]], Iterator[str]] | None = None,
     ):
@@ -360,6 +365,7 @@ class VoiceAssistantEngine:
         ducking = False
         ducking_speech_ms = 0
         ducking_silence_frames = 0
+        empty_transcript_silence_ms = min(self.backchannel_max_ms, MAX_EMPTY_TRANSCRIPT_SILENCE_MS)
         self.logger.event(
             "engine_start",
             streaming=self.streaming,
@@ -458,7 +464,7 @@ class VoiceAssistantEngine:
                         # A short VAD hit can finish before the streaming ASR emits a token.
                         # Flush its tail once, then release ducking if it still has no words.
                         release_unknown = (decision == "undecided"
-                                           and ducking_silence_frames * FRAME_MS >= self.backchannel_max_ms)
+                                           and ducking_silence_frames * FRAME_MS >= empty_transcript_silence_ms)
                         if release_unknown:
                             partial_text = self.asr.final()
                             decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))

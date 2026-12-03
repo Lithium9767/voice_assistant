@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from core import DEFAULT_BACKCHANNEL_MAX_MS
 from core.interfaces import FRAME_MS, SAMPLE_RATE
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
@@ -26,7 +27,7 @@ class RuntimeConfig:
     duplex_options: DuplexOptions = field(default_factory=lambda: {
         "mode": "single",
         "ducking_gain": 0.3,
-        "backchannel_max_ms": 700,
+        "backchannel_max_ms": DEFAULT_BACKCHANNEL_MAX_MS,
         "kws_enabled": False,
     })
     qa_backend: str = "bm25"
@@ -88,7 +89,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
     ducking_gain = float(setting("duplex", "ducking_gain", 0.3))
     if not 0.0 <= ducking_gain <= 1.0:
         raise ValueError(f"{path}: duplex.ducking_gain must be between 0 and 1")
-    backchannel_max_ms = int(setting("duplex", "backchannel_max_ms", 700))
+    backchannel_max_ms = int(setting("duplex", "backchannel_max_ms", DEFAULT_BACKCHANNEL_MAX_MS))
     if backchannel_max_ms < 100:
         raise ValueError(f"{path}: duplex.backchannel_max_ms must be >= 100")
     kws_enabled = bool(setting("duplex", "kws_enabled", False))

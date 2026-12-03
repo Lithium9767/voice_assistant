@@ -40,6 +40,10 @@ class RuntimeConfigTests(unittest.TestCase):
     def test_default_qa_threshold(self):
         self.assertEqual(load_config().engine_options["qa_score_threshold"], 0.65)
 
+    def test_duplex_timeout_default_and_explicit_override(self):
+        self.assertEqual(self.read("{}").duplex_options["backchannel_max_ms"], 850)
+        self.assertEqual(self.read("duplex: {backchannel_max_ms: 700}").duplex_options["backchannel_max_ms"], 700)
+
     def test_audio_contract_cannot_be_overridden(self):
         with self.assertRaisesRegex(ValueError, "audio.frame_ms"):
             self.read("audio: {frame_ms: 10}\n")
