@@ -202,7 +202,11 @@ class RuleBackchannelFilter(BackchannelFilter):
             if normed != cleaned and self._is_pure_backchannel(normed):
                 return "backchannel"
 
-        # 5. 其余实质内容立即判为真打断
+        # 5. 刚进入 ducking 且尚未等到压低音量后的清晰人声时，对非强打断单字残音做短防抖
+        if len(cleaned) == 1 and speech_ms < 240.0:
+            return "undecided"
+
+        # 6. 其余实质内容立即判为真打断
         return "barge_in"
 
     def reset(self) -> None:

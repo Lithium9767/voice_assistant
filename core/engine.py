@@ -448,14 +448,15 @@ class VoiceAssistantEngine:
                             if self.backchannel_filter is None:
                                 self._trigger_barge_in(replay_preroll=True, reason="vad")
                             else:
-                                # Stage 1: 平滑压低播报音量，不断流，0.8s 预滚喂 ASR 偷听验证
+                                # Stage 1: 平滑压低播报音量，不断流，仅预滚 0.3s 喂 ASR 偷听验证（避免灌入更早的满音量回声残音）
                                 ducking = True
                                 ducking_speech_ms = self.trigger_frames * FRAME_MS
                                 ducking_silence_frames = 0
                                 self._set_player_gain(self.ducking_gain)
                                 self.backchannel_filter.reset()
                                 self.asr.reset()
-                                for pf in self.ring.preroll(self.preroll_sec):
+                                ducking_preroll_sec = min(self.preroll_sec, 0.3)
+                                for pf in self.ring.preroll(ducking_preroll_sec):
                                     self.asr.feed(pf)
                                 self.logger.event(
                                     "ducking_start",

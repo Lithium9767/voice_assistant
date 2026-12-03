@@ -11,7 +11,7 @@ asr:
 
 barge_in:
   enabled: true             # B0/B1/B2 设为 false，B3/B4 设为 true
-  vad_threshold: 0.60        # VAD 判定为人声的概率阈值
+  vad_threshold: 0.50        # VAD 判定为人声的概率阈值（配合 pure_aec，纯播报底噪 < 0.01，附和更容易检出）
   trigger_frames: 5         # 5 帧 × 20 ms = 100 ms 连续语音判定窗
 
 streaming:
