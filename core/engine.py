@@ -112,6 +112,7 @@ class VoiceAssistantEngine:
         backchannel_max_ms: int = DEFAULT_BACKCHANNEL_MAX_MS,
         idle_wakeup: bool = False,
         qa_reply_stream: Callable[[str, float, float, Sequence[TurnMessage]], Iterator[str]] | None = None,
+        on_wakeup: Callable[[str], None] | None = None,
     ):
         self.mic = mic
         self.vad = vad
@@ -119,6 +120,7 @@ class VoiceAssistantEngine:
         self.router = router
         self.qa = qa
         self.qa_reply_stream = qa_reply_stream
+        self.on_wakeup = on_wakeup
         self.dialogue = dialogue
         self.tts = tts
         self.player = player
@@ -427,6 +429,8 @@ class VoiceAssistantEngine:
                             with self._lock:
                                 self.state = State.LISTENING
                                 self.logger.event("state_change", turn_id=self._turn_id, state=State.LISTENING.value)
+                            if self.on_wakeup is not None:
+                                self.on_wakeup(kw)
 
                 elif cur_state == State.LISTENING:
                     vad_hits = 0
@@ -453,6 +457,8 @@ class VoiceAssistantEngine:
                             self.logger.event("kws_barge_in", turn_id=self._turn_id, keyword=kw)
                             self.kws.reset()
                             self._trigger_barge_in(replay_preroll=False, reason="kws")
+                            if self.on_wakeup is not None:
+                                self.on_wakeup(kw)
                         continue
 
                     # single 模式：支持两级软打断（Audio Ducking + 附和语拒绝）或经典即时 VAD 打断

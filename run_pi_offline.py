@@ -211,7 +211,7 @@ def live_options(config, qa, dialogue):
             os.environ.get("QA_KWS_MODEL_DIR", "~/models/kws"),
             Path(__file__).resolve().parent / "qa" / "data" / "wakeword.txt",
             threads=1,
-            accepted_words={"你好小派"},
+            accepted_words={"你好小派", "小派小派"},
         )
         options["idle_wakeup"] = True
     if config.qa_polish:
@@ -253,6 +253,18 @@ def _warmup_live_aec(mic, player, tts, vad, asr, kws, logger) -> None:
     logger.event("aec_warmup_done", text=greeting)
 
 
+def _make_wakeup_chime(sample_rate: int):
+    import numpy as np
+
+    n1 = int(sample_rate * 0.065)
+    n2 = int(sample_rate * 0.085)
+    t1 = np.arange(n1, dtype=np.float32) / sample_rate
+    t2 = np.arange(n2, dtype=np.float32) / sample_rate
+    tone1 = 0.22 * np.sin(2.0 * np.pi * 880.0 * t1) * np.hanning(n1)
+    tone2 = 0.22 * np.sin(2.0 * np.pi * 1175.0 * t2) * np.hanning(n2)
+    return np.concatenate([tone1, tone2]).astype(np.float32)
+
+
 def _run_live(config, models) -> None:
     from asr.sherpa_asr import SoundDeviceMic
     from tts.sherpa_tts import SoundDevicePlayer
@@ -268,11 +280,14 @@ def _run_live(config, models) -> None:
             player = SoundDevicePlayer(sample_rate=tts.sample_rate)
             devices.callback(player.close)
             _warmup_live_aec(mic, player, tts, vad, asr, options.get("kws"), logger)
+            if options.get("idle_wakeup"):
+                chime = _make_wakeup_chime(tts.sample_rate)
+                options["on_wakeup"] = lambda _kw: player.play(chime, sentence_id=0, sentence_text="")
             engine = VoiceAssistantEngine(
                 mic=mic, vad=vad, asr=asr, router=router, qa=qa, dialogue=dialogue,
                 tts=tts, player=player, logger=logger, **options,
             )
-            instruction = "请说“你好小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
+            instruction = "请说“你好小派”或“小派小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
             print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
             devices.pop_all()  # engine.run() owns and closes both streams.
             engine.run()
