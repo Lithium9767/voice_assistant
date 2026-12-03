@@ -62,6 +62,9 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertEqual(factory.call_args.kwargs["model_path"], default.dialogue_options["model_path"])
         with self.assertRaisesRegex(ValueError, "dialogue.backend"):
             self.read("dialogue: {backend: unknown}\n")
+        for invalid in ("threads: 0", "max_tokens: -1", "n_ctx: 100"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "dialogue[.]"):
+                self.read("dialogue: {" + invalid + "}\n")
 
     def test_native_process_lifetime_through_both_entry_points(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -75,11 +78,13 @@ class RuntimeConfigTests(unittest.TestCase):
             config = load_config(path)
             self.assertEqual(config.dialogue_options, {
                 "backend": "llama_server", "model_path": str(model), "server_bin": str(binary),
+                "threads": 3, "n_ctx": 512, "max_tokens": 48,
             })
             for run, runner, failure in (
                 (launcher.run_demo_bargein, "_run_demo", None),
                 (launcher.run_live, "_run_live", KeyboardInterrupt()),
                 (launcher.run_live, "build_tts", RuntimeError("TTS initialization failed")),
+                (launcher.run_live, "warm_prefix", TimeoutError("prefix timed out")),
             ):
                 with self.subTest(runner=runner), ExitStack() as patches:
                     patches.enter_context(patch.dict(sys.modules, {
@@ -87,9 +92,10 @@ class RuntimeConfigTests(unittest.TestCase):
                     }))
                     popen = patches.enter_context(patch("dialogue.native_dialogue.subprocess.Popen"))
                     patches.enter_context(patch("dialogue.native_dialogue._wait_for_model"))
+                    warm = patches.enter_context(patch("dialogue.native_dialogue.NativeDialogue.warm_prefix"))
                     if runner != "build_tts":
                         patches.enter_context(patch.object(launcher, "build_tts"))
-                    action = patches.enter_context(patch.object(launcher, runner))
+                    action = warm if runner == "warm_prefix" else patches.enter_context(patch.object(launcher, runner))
                     child = popen.return_value
                     child.poll.return_value = None
 
@@ -104,7 +110,13 @@ class RuntimeConfigTests(unittest.TestCase):
                     else:
                         with self.assertRaises(type(failure)):
                             run(config)
-                    self.assertEqual(popen.call_args.args[0][:3], [str(binary), "-m", str(model)])
+                    argv = popen.call_args.args[0]
+                    self.assertEqual(argv[:3], [str(binary), "-m", str(model)])
+                    for flag, expected in (("--ctx-size", "512"), ("--threads", "3"),
+                                           ("--threads-batch", "3"), ("--parallel", "1")):
+                        self.assertEqual(argv[argv.index(flag) + 1], expected)
+                    self.assertIn("--cache-prompt", argv)
+                    warm.assert_called_once()
                     child.terminate.assert_called_once()
                     child.wait.assert_called_once_with(timeout=5)
 

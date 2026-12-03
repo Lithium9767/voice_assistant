@@ -47,6 +47,17 @@ _STANDING = re.compile(
     r"(?:一律|始终|一直|都(?:要|得|用|叫|按|只)|只(?:能|用)|请用|回答.{0,5}用)|记住我的偏好"
 )
 
+_FACT_QUERY = re.compile(
+    r"^(?:请(?:问|你)?|麻烦你|帮我)?(?:简单|简要)?"
+    r"(?:(?:介绍(?:一下|下)?|解释(?:一下|下)?|什么是)(?P<intro>.+?)"
+    r"|(?P<topic>.+?)(?:是什么|在哪里|在哪儿|在哪个城市))(?:呢|吗)?[。？?！!]?$"
+)
+_CONTEXT_SUBJECT = re.compile(
+    r"这|那|[我你他她它]|上[述文]|前[述者]|后者|刚才|所谓|该(?:校|项目|方案|公司|词)|"
+    r"^(?:学校|大学|项目|方案|活动|产品|会议|联系人|地址|地点|时间|日期|"
+    r"名字|名称|主题|结果|答案|原因|区别|意思)(?:的.*)?$"
+)
+
 
 def standalone_request(text: str) -> str | None:
     """Detach a new self-contained request only after an explicit topic change."""
@@ -59,20 +70,29 @@ def standalone_request(text: str) -> str | None:
 
 
 def independent_question(history: Sequence[TurnMessage], text: str) -> str | None:
-    """Drop old turns only for an explicit switch with a self-contained request."""
+    """Detach an explicit switch or a factual question naming a new subject."""
     if not history:
         return standalone_request(text)
     request = standalone_request(text)
     if request is None:
         switch = _SWITCH.fullmatch(text.strip())
-        if not switch:
-            return None
-        request = switch["request"].strip()
-        # A second switch clause can follow the instruction to leave the old topic.
-        next_switch = _SWITCH.fullmatch(request)
-        if next_switch:
-            request = next_switch["request"].strip()
-    if len(request) < 6 or REFERS_BACK.search(request) or _FOLLOWUP.search(request):
+        if switch:
+            request = switch["request"].strip()
+            # A second switch clause can follow the instruction to leave the old topic.
+            next_switch = _SWITCH.fullmatch(request)
+            if next_switch:
+                request = next_switch["request"].strip()
+        else:
+            request = text.strip()
+            fact = _FACT_QUERY.fullmatch(request)
+            if not fact:
+                return None
+            subject = (fact["intro"] or fact["topic"]).removesuffix("是什么").strip()
+            if (not re.fullmatch(r"[\w· -]{2,32}", subject)
+                    or _CONTEXT_SUBJECT.search(subject)
+                    or any(subject in turn.content for turn in history)):
+                return None
+    if len(request) < 5 or REFERS_BACK.search(request) or _FOLLOWUP.search(request):
         return None
     if any(turn.role == "user" and _STANDING.search(turn.content) for turn in history):
         return None

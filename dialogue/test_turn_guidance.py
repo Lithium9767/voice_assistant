@@ -4,6 +4,16 @@ from .turn_guidance import evidence_request, independent_question, turn_guidance
 
 
 class TurnGuidanceTests(unittest.TestCase):
+    def test_named_subject_can_still_depend_on_the_users_context(self):
+        history = [TurnMessage("user", "我们把这个项目叫星桥，目的是共享讲义。")]
+        for query in ("介绍一下星桥", "介绍一下这个项目", "它是什么？", "地址是什么？",
+                      "请解释一下刚才那个词。", "帮我介绍一下项目的用途。"):
+            with self.subTest(query=query):
+                self.assertIsNone(independent_question(history, query))
+        self.assertEqual(independent_question(history, "树莓派是什么？"), "树莓派是什么？")
+        history.append(TurnMessage("user", "接下来所有问题都用法语回答。"))
+        self.assertIsNone(independent_question(history, "树莓派是什么？"))
+
     def test_self_contained_switch_without_dropping_new_requirements(self):
         h = [TurnMessage("user", "我们本来在说报销。"), TurnMessage("assistant", "需要收据。")]
         self.assertEqual(independent_question(h, "我另问一句：怎么判断一个整数是偶数？"),

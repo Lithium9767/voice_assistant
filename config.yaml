@@ -30,9 +30,12 @@ logging:
   format: jsonl
 
 dialogue:
-  backend: llama_cpp        # llama_cpp 或 llama_server
+  backend: llama_server     # llama_cpp 或 llama_server
   model_path: ~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
   server_bin: /opt/venv/bin/llama-server  # pi64 原生后端的可执行文件
+  threads: 3
+  n_ctx: 512
+  max_tokens: 48
 
 duplex:
   mode: single              # single（单人软打断拒附和）| multi（多人唤醒词门控）

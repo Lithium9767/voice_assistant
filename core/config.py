@@ -17,6 +17,9 @@ DEFAULT_DIALOGUE_OPTIONS = {
     "backend": "llama_cpp",
     "model_path": "~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     "server_bin": "/opt/venv/bin/llama-server",
+    "threads": 3,
+    "n_ctx": 512,
+    "max_tokens": 48,
 }
 
 
@@ -34,7 +37,7 @@ class RuntimeConfig:
     qa_polish: bool = False
     qa_threads: int = 4
     hotwords_file: Path | None = None
-    dialogue_options: dict[str, str] = field(default_factory=DEFAULT_DIALOGUE_OPTIONS.copy)
+    dialogue_options: dict[str, str | int] = field(default_factory=DEFAULT_DIALOGUE_OPTIONS.copy)
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
@@ -111,6 +114,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
     }
     if dialogue_options["backend"] not in {"llama_cpp", "llama_server"}:
         raise ValueError(f"{path}: dialogue.backend must be llama_cpp or llama_server")
+    if dialogue_options["threads"] < 1 or dialogue_options["max_tokens"] < 1:
+        raise ValueError(f"{path}: dialogue.threads and dialogue.max_tokens must be positive")
+    if dialogue_options["n_ctx"] <= dialogue_options["max_tokens"] + 64:
+        raise ValueError(f"{path}: dialogue.n_ctx must exceed dialogue.max_tokens + 64")
     for key in ("model_path", "server_bin"):
         if not dialogue_options[key].strip():
             raise ValueError(f"{path}: dialogue.{key} must contain a path")

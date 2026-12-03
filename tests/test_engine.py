@@ -1,6 +1,7 @@
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 
@@ -93,6 +94,36 @@ class EngineTurnTests(unittest.TestCase):
             self.join(worker)
         self.assertEqual(calls, [("标准答案", 0.9, 0.2)])
         self.assertEqual(self.engine.state.value, "IDLE")
+
+    def test_asr_names_are_corrected_for_routing_answers_and_history(self):
+        pairs = (
+            ("请简单介绍一下书没派是什么", "请简单介绍一下树莓派是什么"),
+            ("难开大学在哪", "南开大学在哪"),
+            ("介绍一下难开大学", "介绍一下南开大学"),
+            ("书没派？", "树莓派？"),
+            ("这本书没派上用场", "这本书没派上用场"),
+            ("这本书没派人来取", "这本书没派人来取"),
+            ("出版社的书没派完", "出版社的书没派完"),
+            ("在这里很难开大学课程", "在这里很难开大学课程"),
+        )
+        for original, corrected in pairs:
+            with self.subTest(original=original):
+                mic, asr, router, qa, dialogue, player = [Mock() for _ in range(6)]
+                mic.read.side_effect = [np.zeros(320, dtype=np.int16), None]
+                asr.endpoint.return_value = True
+                asr.final.return_value = original
+                router.route.return_value = "qa"
+                qa.answer.return_value = ("", 0, 0)  # Also exercise the chat fallback.
+                dialogue.stream.return_value = iter(["回答。"])
+                engine = VoiceAssistantEngine(
+                    mic, self.engine.vad, asr, router, qa, dialogue, self.synth, player, self.engine.logger
+                )
+                engine.run()
+                router.route.assert_called_once_with(corrected)
+                qa.answer.assert_called_once_with(corrected)
+                dialogue.stream.assert_called_once_with([], corrected)
+                self.assertEqual(engine.history[0].content, corrected)
+                self.assertIn(("asr_final", {"turn_id": 1, "text": original}), self.events)
 
     def test_consecutive_interruptions_keep_history_and_reject_old_callbacks(self):
         old_workers = []

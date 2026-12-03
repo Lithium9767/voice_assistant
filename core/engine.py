@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import queue
+import re
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +44,24 @@ from core.sentence_splitter import StreamingSentenceSplitter
 
 # An undecoded sound needs only the existing 700 ms of trailing silence for ASR.
 MAX_EMPTY_TRANSCRIPT_SILENCE_MS = 700
+
+# Ambiguous strings such as “书没派” are corrected only when used as a topic.
+_ASR_NAMES = {"书没派": "树莓派", "难开大学": "南开大学"}
+_ASR_NAME_PATTERN = re.compile("|".join(map(re.escape, _ASR_NAMES)))
+_TOPIC_BEFORE = re.compile(r"(?:介绍一下|介绍|了解一下|说说|关于|对比一下|去参观)$")
+_TOPIC_AFTER = re.compile(r"(?:是什么|是哪|是不是|有什么|有哪些|在哪|怎么样|怎么用|如何|能做什么|的(?:用途|功能|校区|历史|地址))")
+
+
+def _correct_asr_names(text: str) -> str:
+    def correct(match: re.Match[str]) -> str:
+        before = text[:match.start()].rstrip()
+        after = text[match.end():].lstrip()
+        bare_name = not before and not after.strip("。！？.!?")
+        if bare_name or _TOPIC_BEFORE.search(before) or _TOPIC_AFTER.match(after):
+            return _ASR_NAMES[match.group()]
+        return match.group()
+
+    return _ASR_NAME_PATTERN.sub(correct, text)
 
 
 class State(str, Enum):
@@ -190,6 +209,7 @@ class VoiceAssistantEngine:
             )
 
     def _start_turn(self, user_text: str) -> None:
+        user_text = _correct_asr_names(user_text)
         with self._lock:
             self._turn_id += 1
             turn = _Turn(self._turn_id)

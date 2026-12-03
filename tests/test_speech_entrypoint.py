@@ -59,12 +59,26 @@ class SpeechEntryPointTests(unittest.TestCase):
         self.assertTrue(load_config().hotwords_file.is_file())
 
     def test_multi_keeps_wake_word_gate(self):
-        config = load_config()
-        config = replace(config, duplex_options={**config.duplex_options, "mode": "multi"})
+        config = load_config(Path(app.__file__).with_name("config.multi.yaml"))
         with patch("qa.kws.WakeWordSpotter") as spotter:
             options = app.live_options(config, _StubQA(), _StubDialogue())
         self.assertIs(options["kws"], spotter.return_value)
         self.assertNotIn("backchannel_filter", options)
+        self.assertNotIn("qa_reply_stream", options)
+
+    def test_live_synthesizers_use_two_threads(self):
+        speech = Mock()
+        speech.SherpaMatchaTTS.MODEL_FILES = ("model.onnx",)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"tts.sherpa_tts": speech}):
+            root = Path(tmp)
+            app.build_tts(root, live=True)
+            self.assertEqual(speech.SherpaVitsTTS.call_args.kwargs["num_threads"], 2)
+            matcha_dir = root / "matcha-icefall-zh-baker"
+            matcha_dir.mkdir()
+            (matcha_dir / "model.onnx").touch()
+            app.build_tts(root, live=True)
+            self.assertEqual(speech.SherpaMatchaTTS.call_args.kwargs["num_threads"], 2)
+            speech.SherpaMatchaTTS.return_value.warmup.assert_called_once_with()
 
     def test_warmup_drains_real_mic_queue_after_playback_and_resets_detectors(self):
         recorder = Mock()

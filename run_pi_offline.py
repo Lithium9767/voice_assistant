@@ -30,15 +30,15 @@ def build_tts(sherpa_root, *, live: bool = False):
     if live:
         model_dir = Path(sherpa_root) / "matcha-icefall-zh-baker"
         if all((model_dir / name).is_file() for name in SherpaMatchaTTS.MODEL_FILES):
-            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz)...", flush=True)
-            tts = SherpaMatchaTTS(model_dir, num_threads=4)
+            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 2 threads)...", flush=True)
+            tts = SherpaMatchaTTS(model_dir, num_threads=2)
             tts.warmup()
             return tts
 
-    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
+    print("[Init] Loading sherpa-onnx VITS aishell3 (2 threads)...", flush=True)
     return SherpaVitsTTS(
         os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
-        num_threads=4,
+        num_threads=2,
         default_sid=21,
     )
 
@@ -53,7 +53,10 @@ def build_dialogue(config: RuntimeConfig, resources: ExitStack | None = None):
         if resources is None:
             raise ValueError("Pass an ExitStack to own the llama_server process")
         server_bin = Path(options["server_bin"]).expanduser()
-        return resources.enter_context(open_native_dialogue(model_path, executable=server_bin))
+        return resources.enter_context(open_native_dialogue(
+            model_path, executable=server_bin, live_profile=True,
+            n_threads=options["threads"], n_ctx=options["n_ctx"], max_tokens=options["max_tokens"],
+        ))
 
     from dialogue.local_llm import LocalLlamaDialogue
 
