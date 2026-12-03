@@ -30,15 +30,15 @@ def build_tts(sherpa_root, *, live: bool = False):
     if live:
         model_dir = Path(sherpa_root) / "matcha-icefall-zh-baker"
         if all((model_dir / name).is_file() for name in SherpaMatchaTTS.MODEL_FILES):
-            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 2 threads)...", flush=True)
-            tts = SherpaMatchaTTS(model_dir, num_threads=2)
+            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 4 threads)...", flush=True)
+            tts = SherpaMatchaTTS(model_dir, num_threads=4)
             tts.warmup()
             return tts
 
-    print("[Init] Loading sherpa-onnx VITS aishell3 (2 threads)...", flush=True)
+    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
     return SherpaVitsTTS(
         os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
-        num_threads=2,
+        num_threads=4,
         default_sid=21,
     )
 

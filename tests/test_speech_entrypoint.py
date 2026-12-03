@@ -66,18 +66,18 @@ class SpeechEntryPointTests(unittest.TestCase):
         self.assertNotIn("backchannel_filter", options)
         self.assertNotIn("qa_reply_stream", options)
 
-    def test_live_synthesizers_use_two_threads(self):
+    def test_live_synthesizers_use_four_threads(self):
         speech = Mock()
         speech.SherpaMatchaTTS.MODEL_FILES = ("model.onnx",)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"tts.sherpa_tts": speech}):
             root = Path(tmp)
             app.build_tts(root, live=True)
-            self.assertEqual(speech.SherpaVitsTTS.call_args.kwargs["num_threads"], 2)
+            self.assertEqual(speech.SherpaVitsTTS.call_args.kwargs["num_threads"], 4)
             matcha_dir = root / "matcha-icefall-zh-baker"
             matcha_dir.mkdir()
             (matcha_dir / "model.onnx").touch()
             app.build_tts(root, live=True)
-            self.assertEqual(speech.SherpaMatchaTTS.call_args.kwargs["num_threads"], 2)
+            self.assertEqual(speech.SherpaMatchaTTS.call_args.kwargs["num_threads"], 4)
             speech.SherpaMatchaTTS.return_value.warmup.assert_called_once_with()
 
     def test_warmup_drains_real_mic_queue_after_playback_and_resets_detectors(self):
