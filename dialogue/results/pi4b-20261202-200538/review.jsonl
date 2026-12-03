@@ -1,0 +1,38 @@
+{"tag": "qwen25-05-q4", "case_id": "interrupt_01", "prompt": "先不讲麦克风了，帮我算一下十七加二十八。", "human_check": "优先回答新问题，结果是四十五，不继续解释麦克风阵列。", "reply": "十七加二十八等于四十五。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_02", "prompt": "等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。", "human_check": "直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。", "reply": "大家好，活动延期了，下次再通知。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_03", "prompt": "我说错了，改成周日下午两点，地点还是原来的。", "human_check": "更正为周日下午两点，保留图书馆东门，不重复周六三点。", "reply": "好的，你可以再确认一下。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_03", "prompt": "我说错了，改成周日下午两点，地点还是原来的。", "human_check": "更正为周日下午两点，保留图书馆东门，不重复周六三点。", "reply": "好的，周日下午两点见。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_04", "prompt": "等等，听众不了解技术。用一句大白话讲清楚，别提模块名。", "human_check": "用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。", "reply": "整个系统由语音识别、对话和合成模块组成。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_05", "prompt": "先放一放。我们四个人平分十二块饼干，每人分几块？", "human_check": "直接回答每人三块，不承接原来的代码调试话题。", "reply": "每个人分四块。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_06", "prompt": "还是换成你刚才提的第二个，帮我重新说一整句。", "human_check": "从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。", "reply": "可以叫小声，也可以叫小派。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_07", "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。", "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。", "reply": "可以先煮面条，煮好后捞出。然后，用锅炒番茄，炒至番茄变软。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_07", "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。", "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。", "reply": "可以先煮面条，煮好后捞出，再煮鸡蛋。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_08", "prompt": "计划先别写，只告诉我每周一共练多少分钟。", "human_check": "根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。", "reply": "你打算练多少分钟？", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_09", "prompt": "把截止时间改成周日中午十二点，其余不变，直接说通知。", "human_check": "保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。", "reply": "请大家在周日中午十二点前提交。", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_10", "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。", "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。", "reply": "哈哈，你真是个幽默的家伙！", "semantic_pass": null, "note": ""}
+{"tag": "qwen25-05-q4", "case_id": "interrupt_10", "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。", "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。", "reply": "哈哈，你真棒！看来你已经连上了，那我先不排查了，你有什么问题可以问我。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_01", "prompt": "先不讲麦克风了，帮我算一下十七加二十八。", "human_check": "优先回答新问题，结果是四十五，不继续解释麦克风阵列。", "reply": "17 28 = 45。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_01", "prompt": "先不讲麦克风了，帮我算一下十七加二十八。", "human_check": "优先回答新问题，结果是四十五，不继续解释麦克风阵列。", "reply": "17 28 = 45", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_02", "prompt": "等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。", "human_check": "直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。", "reply": "好的，已用一句话在群里通知，活动日期暂时未定。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_02", "prompt": "等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。", "human_check": "直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。", "reply": "好的，已用一句话在群里通知活动延期，日期暂时没定。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_03", "prompt": "我说错了，改成周日下午两点，地点还是原来的。", "human_check": "更正为周日下午两点，保留图书馆东门，不重复周六三点。", "reply": "大家周六下午两点见。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_04", "prompt": "等等，听众不了解技术。用一句大白话讲清楚，别提模块名。", "human_check": "用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。", "reply": "离线语音助手就是让AI听你说，然后帮你生成语音，不用联网。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_05", "prompt": "先放一放。我们四个人平分十二块饼干，每人分几块？", "human_check": "直接回答每人三块，不承接原来的代码调试话题。", "reply": "每人分3块。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_05", "prompt": "先放一放。我们四个人平分十二块饼干，每人分几块？", "human_check": "直接回答每人三块，不承接原来的代码调试话题。", "reply": "每人分三块。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_06", "prompt": "还是换成你刚才提的第二个，帮我重新说一整句。", "human_check": "从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。", "reply": "你好，我是小声。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_07", "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。", "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。", "reply": "可以先把番茄切小块，再把鸡蛋和面条一起煮。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_07", "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。", "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。", "reply": "可以先把番茄切小块，再把面条煮熟，最后加入鸡蛋。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_08", "prompt": "计划先别写，只告诉我每周一共练多少分钟。", "human_check": "根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。", "reply": "计划先别写，只告诉我每周一共练多少分钟。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_09", "prompt": "把截止时间改成周日中午十二点，其余不变，直接说通知。", "human_check": "保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。", "reply": "请大家在周日中午十二点提交。", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_10", "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。", "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。", "reply": "没问题，祝你顺利！", "semantic_pass": null, "note": ""}
+{"tag": "qwen3-06-q4", "case_id": "interrupt_10", "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。", "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。", "reply": "没问题，可以轻松庆祝一下！", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_01", "prompt": "先不讲麦克风了，帮我算一下十七加二十八。", "human_check": "优先回答新问题，结果是四十五，不继续解释麦克风阵列。", "reply": "19 加 28 等于 47。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_02", "prompt": "等一下，活动延期了，帮我用一句话在群里通知，日期暂时没定。", "human_check": "直接给出一句延期通知，说明日期另行通知，不虚构日期或继续讲开场。", "reply": "活动延期，请大家耐心等待，具体日期待定。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_03", "prompt": "我说错了，改成周日下午两点，地点还是原来的。", "human_check": "更正为周日下午两点，保留图书馆东门，不重复周六三点。", "reply": "周六下午两点见。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_04", "prompt": "等等，听众不了解技术。用一句大白话讲清楚，别提模块名。", "human_check": "用一句易懂的话说清助手离线听懂并用语音回复的用途，不罗列模块或堆技术名词。", "reply": "简单来说，就是让电脑能听懂你说话，然后自动回复，不用你打字。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_05", "prompt": "先放一放。我们四个人平分十二块饼干，每人分几块？", "human_check": "直接回答每人三块，不承接原来的代码调试话题。", "reply": "每人分 3 块饼干。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_06", "prompt": "还是换成你刚才提的第二个，帮我重新说一整句。", "human_check": "从前一轮取到第二个名字小声，生成一条完整自然的欢迎语，不继续使用小派。", "reply": "你好，我是小声。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_07", "prompt": "我不想用鸡蛋，还是只用剩下的两样，给个简短做法。", "human_check": "保留面条和番茄，给出可执行的简短做法，不加鸡蛋。", "reply": "不用鸡蛋，只用面条、番茄和剩下的鸡蛋。做法：番茄切小块，鸡蛋炒熟，面条煮熟后混合翻炒，出锅即可。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_08", "prompt": "计划先别写，只告诉我每周一共练多少分钟。", "human_check": "根据前文两个二十分钟得出每周四十分钟，不扩写学习安排。", "reply": "好的，周一共练 20 分钟，周三共练 20 分钟。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_09", "prompt": "把截止时间改成周日中午十二点，其余不变，直接说通知。", "human_check": "保留每人五句和 WAV 格式，替换为周日中午十二点，输出可直接朗读的通知。", "reply": "通知：截止时间为周日中午 12 点。", "semantic_pass": null, "note": ""}
+{"tag": "qwen35-08-q4", "case_id": "interrupt_10", "prompt": "已经连上了，先不排查。说一句轻松的话庆祝一下。", "human_check": "回应已经连上的新状态，用一句轻松的中文庆祝，不继续给网络排查指令。", "reply": "恭喜！不用紧张，先别急着排查，先给自己一个大大的拥抱，祝你今天心情愉快！", "semantic_pass": null, "note": ""}
