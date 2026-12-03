@@ -325,12 +325,24 @@ class VoiceAssistantEngine:
         if fn is not None:
             fn(gain)
 
-    def _trigger_barge_in(self, *, replay_preroll: bool = True, reason: str = "vad") -> None:
+    def _trigger_barge_in(
+        self,
+        *,
+        replay_preroll: bool = True,
+        reason: str = "vad",
+        sub_reason: str | None = None,
+        partial_text: str | None = None,
+        speech_ms: int | None = None,
+    ) -> None:
         with self._lock:
             turn = self._turn
             if turn is None or not self._is_active(turn) or self.state != State.SPEAKING:
                 return
-            self.logger.event("barge_in_triggered", turn_id=turn.number, reason=reason, mode=self.mode)
+            diagnostics = {"sub_reason": sub_reason, "partial_text": partial_text, "speech_ms": speech_ms}
+            self.logger.event(
+                "barge_in_triggered", turn_id=turn.number, reason=reason, mode=self.mode,
+                **{key: value for key, value in diagnostics.items() if value is not None},
+            )
             turn.cancelled.set()
             turn.sentences.put(None)
 
@@ -468,9 +480,16 @@ class VoiceAssistantEngine:
                         if release_unknown:
                             partial_text = self.asr.final()
                             decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
-                        if decision == "barge_in" or ducking_speech_ms >= self.backchannel_max_ms:
+                        reached_timeout = ducking_speech_ms >= self.backchannel_max_ms
+                        if decision == "barge_in" or reached_timeout:
                             ducking = False
-                            self._trigger_barge_in(replay_preroll=False, reason="semantic_barge_in")
+                            self._trigger_barge_in(
+                                replay_preroll=False,
+                                reason="semantic_barge_in",
+                                sub_reason="max_ms_timeout" if reached_timeout else "non_backchannel",
+                                partial_text=partial_text,
+                                speech_ms=ducking_speech_ms,
+                            )
                         elif release_unknown or (decision == "backchannel" and
                                                  (ducking_silence_frames >= 4 or self.asr.endpoint())):
                             ducking = False

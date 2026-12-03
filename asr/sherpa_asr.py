@@ -391,6 +391,14 @@ class SoundDeviceMic(AudioSource):
         )
         self._stream.start()
 
+    def discard_pending(self) -> None:
+        """Drop capture frames queued before the live assistant starts listening."""
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                return
+
     def read(self) -> Optional[np.ndarray]:
         if self._closed:
             return None

@@ -16,6 +16,7 @@ import time
 import warnings
 from contextlib import ExitStack
 from pathlib import Path
+from threading import Event
 
 from core.config import DEFAULT_CONFIG_PATH, RuntimeConfig, load_config
 from core.engine import VoiceAssistantEngine
@@ -222,33 +223,56 @@ def run_live(config: RuntimeConfig | None = None) -> None:
         _run_live(config, models)
 
 
+def _warmup_live_aec(mic, player, tts, vad, asr, kws, logger) -> None:
+    greeting = "你好，我是小派，可以和我对话了"
+    finished = Event()
+    # The engine installs its own sentence callback after the greeting.
+    player.on_sentence_done(lambda _sid, _text: finished.set())
+    produced_audio = False
+    for chunk in tts.synth(greeting):
+        if len(chunk):
+            produced_audio = True
+            player.play(chunk, sentence_id=0, sentence_text=greeting)
+    if not produced_audio:
+        raise RuntimeError("TTS produced no audio for the AEC greeting")
+    player.mark_sentence_end(0, greeting)
+    # wait_idle has no timeout result. Confirm the final marker before listening.
+    deadline = time.monotonic() + 10.0
+    player.wait_idle(timeout=10.0)
+    if not finished.wait(timeout=max(0.0, deadline - time.monotonic())):
+        raise TimeoutError("AEC greeting did not finish playing within 10 seconds")
+    time.sleep(0.25)
+    mic.discard_pending()
+    vad.reset()
+    asr.reset()
+    if kws is not None:
+        kws.reset()
+    logger.event("aec_warmup_done", text=greeting)
+
+
 def _run_live(config, models) -> None:
     from asr.sherpa_asr import SoundDeviceMic
     from tts.sherpa_tts import SoundDevicePlayer
 
     vad, asr, router, qa, dialogue, tts = models
     options = live_options(config, qa, dialogue)
-    mic = SoundDeviceMic()
-    player = SoundDevicePlayer(sample_rate=tts.sample_rate)
     log_path = str(config.log_dir / f"pi_live_{int(time.time())}.jsonl")
     logger = EventLogger(log_path=log_path, echo=True)
-
-    engine = VoiceAssistantEngine(
-        mic=mic,
-        vad=vad,
-        asr=asr,
-        router=router,
-        qa=qa,
-        dialogue=dialogue,
-        tts=tts,
-        player=player,
-        logger=logger,
-        **options,
-    )
-    instruction = "请说“你好小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
-    print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
     try:
-        engine.run()
+        with ExitStack() as devices:
+            mic = SoundDeviceMic()
+            devices.callback(mic.close)
+            player = SoundDevicePlayer(sample_rate=tts.sample_rate)
+            devices.callback(player.close)
+            _warmup_live_aec(mic, player, tts, vad, asr, options.get("kws"), logger)
+            engine = VoiceAssistantEngine(
+                mic=mic, vad=vad, asr=asr, router=router, qa=qa, dialogue=dialogue,
+                tts=tts, player=player, logger=logger, **options,
+            )
+            instruction = "请说“你好小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
+            print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
+            devices.pop_all()  # engine.run() owns and closes both streams.
+            engine.run()
     except KeyboardInterrupt:
         print("\n>>> Exiting live mode...")
     finally:

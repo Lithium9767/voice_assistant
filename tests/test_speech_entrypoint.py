@@ -3,6 +3,7 @@
 import io
 import importlib
 import json
+import queue
 import sys
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 
@@ -65,7 +66,60 @@ class SpeechEntryPointTests(unittest.TestCase):
         self.assertIs(options["kws"], spotter.return_value)
         self.assertNotIn("backchannel_filter", options)
 
-    def run_single(self, utterance):
+    def test_warmup_drains_real_mic_queue_after_playback_and_resets_detectors(self):
+        recorder = Mock()
+        with patch.dict(sys.modules, {"sherpa_onnx": Mock(), "soundfile": Mock()}):
+            mic_class = importlib.import_module("asr.sherpa_asr").SoundDeviceMic
+        mic = mic_class.__new__(mic_class)
+        mic._q = queue.Queue()
+        mic._closed = False
+        mic._q.put_nowait("old audio")
+        greeting = "你好，我是小派，可以和我对话了"
+        recorder.tts.synth.return_value = ([1], [2])
+
+        def finish_playback(timeout):
+            self.assertEqual(timeout, 10.0)
+            recorder.player.on_sentence_done.call_args.args[0](0, greeting)
+
+        def capture_tail(duration):
+            self.assertEqual(duration, 0.25)
+            mic._q.put_nowait("greeting echo")
+
+        recorder.player.wait_idle.side_effect = finish_playback
+        with patch.object(app.time, "sleep", side_effect=capture_tail):
+            app._warmup_live_aec(mic, recorder.player, recorder.tts, recorder.vad,
+                                 recorder.asr, recorder.kws, recorder.logger)
+        recorder.assert_has_calls([
+            call.tts.synth(greeting),
+            call.player.play([1], sentence_id=0, sentence_text=greeting),
+            call.player.play([2], sentence_id=0, sentence_text=greeting),
+            call.player.mark_sentence_end(0, greeting),
+            call.player.wait_idle(timeout=10.0),
+            call.vad.reset(), call.asr.reset(), call.kws.reset(),
+            call.logger.event("aec_warmup_done", text=greeting),
+        ])
+        mic._q.put_nowait("first user frame")
+        self.assertEqual(mic.read(), "first user frame")
+
+    def test_stalled_greeting_closes_devices_without_starting_engine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = replace(load_config(), log_dir=Path(tmp))
+            mic, player = Mock(), Mock()
+            audio = Mock(SoundDeviceMic=lambda: mic)
+            output = Mock(SoundDevicePlayer=lambda **_: player)
+            models = (_ThresholdVAD(), _StubASR(), _StubRouter(), _StubQA(), _StubDialogue(), _StubTTS())
+            with (patch.dict(sys.modules, {"asr.sherpa_asr": audio, "tts.sherpa_tts": output}),
+                  patch.object(app, "VoiceAssistantEngine") as engine,
+                  patch.object(app.time, "monotonic", side_effect=[0.0, 10.0]),
+                  redirect_stdout(io.StringIO()), self.assertRaises(TimeoutError)):
+                app._run_live(config, models)
+            player.close.assert_called_once()
+            mic.close.assert_called_once()
+            engine.assert_not_called()
+            log = next(Path(tmp).glob("*.jsonl")).read_text(encoding="utf-8")
+            self.assertNotIn("aec_warmup_done", log)
+
+    def run_single(self, utterance, *, interrupt_frames=6):
         # Wait for the first real engine playback event before injecting the interruption.
         playback_started = Event()
         silence = np.zeros(FRAME_SAMPLES, dtype=np.int16)
@@ -75,7 +129,7 @@ class SpeechEntryPointTests(unittest.TestCase):
         def frames():
             yield from [first] * 4 + [silence] * 3
             self.assertTrue(playback_started.wait(3), "First reply did not start")
-            yield from [silence] * 45 + [interrupt] * 6 + [silence] * 40
+            yield from [silence] * 45 + [interrupt] * interrupt_frames + [silence] * 40
 
         source = Mock()
         stream = frames()
@@ -85,9 +139,19 @@ class SpeechEntryPointTests(unittest.TestCase):
 
         def play(*args, **kwargs):
             original_play(*args, **kwargs)
-            playback_started.set()
+            if kwargs.get("sentence_id") != 0:
+                playback_started.set()
 
         player.play = play
+        original_end = player.mark_sentence_end
+
+        def mark_end(sentence_id, text):
+            original_end(sentence_id, text)
+            if sentence_id == 0:  # Complete the greeting before simulating live turns.
+                player._cb(sentence_id, text)
+                player._idle_ev.set()
+
+        player.mark_sentence_end = mark_end
         models = (_ThresholdVAD(), _StubASR(), _StubRouter(), _StubQA(), _StubDialogue(), _StubTTS())
         with tempfile.TemporaryDirectory() as tmp:
             config = replace(load_config(), log_dir=Path(tmp))
@@ -116,3 +180,19 @@ class SpeechEntryPointTests(unittest.TestCase):
         self.assertIn("ducking_no_transcript", [e["event"] for e in events])
         self.assertFalse(any(e["event"] == "barge_in_triggered" for e in events))
         self.assertEqual(player.gains, [0.3, 1.0])
+
+    def test_semantic_trigger_logs_the_text_and_speech_duration_at_decision(self):
+        cases = (
+            (4000, 6, "non_backchannel", "先去加油站", 120),
+            (1500, 43, "max_ms_timeout", "", 860),
+        )
+        for amplitude, frames, sub_reason, text, duration in cases:
+            with self.subTest(sub_reason=sub_reason):
+                _, events = self.run_single(amplitude, interrupt_frames=frames)
+                triggers = [event for event in events if event["event"] == "barge_in_triggered"]
+                self.assertEqual(len(triggers), 1)
+                trigger = triggers[0]
+                self.assertEqual(trigger["reason"], "semantic_barge_in")
+                self.assertEqual(trigger["sub_reason"], sub_reason)
+                self.assertEqual(trigger["partial_text"], text)
+                self.assertEqual(trigger["speech_ms"], duration)
