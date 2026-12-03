@@ -26,6 +26,11 @@ logging:
   dir: logs
   format: jsonl
 
+dialogue:
+  backend: llama_cpp        # llama_cpp 或 llama_server
+  model_path: ~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  server_bin: /opt/venv/bin/llama-server  # pi64 原生后端的可执行文件
+
 duplex:
   mode: single              # single（单人软打断拒附和）| multi（多人唤醒词门控）
   ducking_gain: 0.3         # single 模式偷听验证期间播报音量压低比例 (0.0~1.0)

@@ -12,6 +12,11 @@ from core.interfaces import FRAME_MS, SAMPLE_RATE
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
 EngineOptions = dict[str, bool | int | float]
 DuplexOptions = dict[str, str | bool | int | float]
+DEFAULT_DIALOGUE_OPTIONS = {
+    "backend": "llama_cpp",
+    "model_path": "~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "server_bin": "/opt/venv/bin/llama-server",
+}
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,7 @@ class RuntimeConfig:
     qa_backend: str = "bm25"
     qa_polish: bool = False
     qa_threads: int = 4
+    dialogue_options: dict[str, str] = field(default_factory=DEFAULT_DIALOGUE_OPTIONS.copy)
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
@@ -98,5 +104,16 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
     qa_threads = setting("qa", "threads", 4)
     if qa_threads < 1:
         raise ValueError(f"{path}: qa.threads must be positive")
+    dialogue_options = {
+        key: setting("dialogue", key, default) for key, default in DEFAULT_DIALOGUE_OPTIONS.items()
+    }
+    if dialogue_options["backend"] not in {"llama_cpp", "llama_server"}:
+        raise ValueError(f"{path}: dialogue.backend must be llama_cpp or llama_server")
+    for key in ("model_path", "server_bin"):
+        if not dialogue_options[key].strip():
+            raise ValueError(f"{path}: dialogue.{key} must contain a path")
+        location = Path(dialogue_options[key]).expanduser()
+        dialogue_options[key] = str(path.parent.resolve() / location)
     return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser(),
-                         duplex_options, backend, setting("qa", "polish", False), qa_threads)
+                         duplex_options, backend, setting("qa", "polish", False), qa_threads,
+                         dialogue_options=dialogue_options)

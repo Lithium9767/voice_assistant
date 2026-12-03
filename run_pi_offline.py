@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from core.config import DEFAULT_CONFIG_PATH, RuntimeConfig, load_config
@@ -40,14 +41,37 @@ def build_tts(sherpa_root, *, live: bool = False):
     )
 
 
-def build_models(config: RuntimeConfig | None = None, *, live: bool = False):
-    from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
+def build_dialogue(config: RuntimeConfig, resources: ExitStack | None = None):
+    options = config.dialogue_options
+    model_path = Path(options["model_path"]).expanduser()
+    print(f"[Init] Loading {model_path.name} with {options['backend']}...", flush=True)
+    if options["backend"] == "llama_server":
+        from dialogue.native_dialogue import open_native_dialogue
+
+        if resources is None:
+            raise ValueError("Pass an ExitStack to own the llama_server process")
+        server_bin = Path(options["server_bin"]).expanduser()
+        return resources.enter_context(open_native_dialogue(model_path, executable=server_bin))
+
     from dialogue.local_llm import LocalLlamaDialogue
+
+    return LocalLlamaDialogue(
+        model_path=str(model_path),
+        n_ctx=1024,
+        n_threads=4,
+        max_tokens=72,
+        repeat_penalty=1.18,
+        warmup=True,
+    )
+
+
+def build_models(config: RuntimeConfig | None = None, *, live: bool = False,
+                 resources: ExitStack | None = None):
+    from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
     from qa.local_qa import DEFAULT_FAQ, IntentRouter, LocalQA
 
     config = config or load_config()
     sherpa_root = os.path.expanduser("~/models/sherpa")
-    llm_path = os.path.expanduser("~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
 
     t0 = time.perf_counter()
     print("[Init] Loading Silero VAD...", flush=True)
@@ -70,15 +94,7 @@ def build_models(config: RuntimeConfig | None = None, *, live: bool = False):
         os.environ.get("QA_BGE_MODEL_DIR", "~/models/bge-small-zh-v1.5")))
     router = IntentRouter(qa=qa)
 
-    print("[Init] Loading local Qwen2.5-0.5B-Instruct (4 threads, repeat_penalty=1.18 + warmup)...", flush=True)
-    dialogue = LocalLlamaDialogue(
-        model_path=llm_path,
-        n_ctx=1024,
-        n_threads=4,
-        max_tokens=72,
-        repeat_penalty=1.18,
-        warmup=True,
-    )
+    dialogue = build_dialogue(config, resources)
 
     tts = build_tts(sherpa_root, live=live)
     print(f"[Init] All 5 offline models ready in {time.perf_counter() - t0:.2f} s!", flush=True)
@@ -86,15 +102,21 @@ def build_models(config: RuntimeConfig | None = None, *, live: bool = False):
 
 
 def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
+    config = config or load_config()
+    with ExitStack() as resources:
+        models = build_models(config, resources=resources)
+        _run_demo(config, models)
+
+
+def _run_demo(config, models) -> None:
     import numpy as np
     import soundfile as sf
 
     from asr.sherpa_asr import TimelineWavMic
     from tts.sherpa_tts import OfflineRecordingPlayer
 
-    config = config or load_config()
     os.makedirs("outputs", exist_ok=True)
-    vad, asr, router, qa, dialogue, tts = build_models(config)
+    vad, asr, router, qa, dialogue, tts = models
 
     # 准备两段真实中文测试语音：
     # 1) Turn 1：用 VITS 预先生成一条清晰的人声提问（或可换任何真实录音 WAV）
@@ -178,11 +200,17 @@ def live_options(config, qa, dialogue):
 
 
 def run_live(config: RuntimeConfig | None = None) -> None:
+    config = config or load_config()
+    with ExitStack() as resources:
+        models = build_models(config, live=True, resources=resources)
+        _run_live(config, models)
+
+
+def _run_live(config, models) -> None:
     from asr.sherpa_asr import SoundDeviceMic
     from tts.sherpa_tts import SoundDevicePlayer
 
-    config = config or load_config()
-    vad, asr, router, qa, dialogue, tts = build_models(config, live=True)
+    vad, asr, router, qa, dialogue, tts = models
     options = live_options(config, qa, dialogue)
     mic = SoundDeviceMic()
     player = SoundDevicePlayer(sample_rate=tts.sample_rate)

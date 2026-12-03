@@ -1,8 +1,12 @@
+from contextlib import ExitStack
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 from core.config import load_config
+import run_pi_offline as launcher
 
 
 class RuntimeConfigTests(unittest.TestCase):
@@ -43,6 +47,62 @@ class RuntimeConfigTests(unittest.TestCase):
     def test_other_log_formats_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "logging.format"):
             self.read("logging: {format: text}\n")
+
+    def test_dialogue_defaults_and_invalid_backend(self):
+        default = self.read("{}")
+        self.assertEqual(default.dialogue_options["backend"], "llama_cpp")
+        with patch.dict(sys.modules, {"dialogue.local_llm": MagicMock()}) as modules:
+            model = launcher.build_dialogue(default)
+            factory = modules["dialogue.local_llm"].LocalLlamaDialogue
+            self.assertIs(model, factory.return_value)
+            self.assertEqual(factory.call_args.kwargs["model_path"], default.dialogue_options["model_path"])
+        with self.assertRaisesRegex(ValueError, "dialogue.backend"):
+            self.read("dialogue: {backend: unknown}\n")
+
+    def test_native_process_lifetime_through_both_entry_points(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model, binary = root / "model.gguf", root / "llama-server"
+            model.touch()
+            binary.touch()
+            path = root / "runtime.yaml"
+            path.write_text("dialogue: {backend: llama_server, model_path: model.gguf, server_bin: llama-server}\n",
+                            encoding="utf-8")
+            config = load_config(path)
+            self.assertEqual(config.dialogue_options, {
+                "backend": "llama_server", "model_path": str(model), "server_bin": str(binary),
+            })
+            for run, runner, failure in (
+                (launcher.run_demo_bargein, "_run_demo", None),
+                (launcher.run_live, "_run_live", KeyboardInterrupt()),
+                (launcher.run_live, "build_tts", RuntimeError("TTS initialization failed")),
+            ):
+                with self.subTest(runner=runner), ExitStack() as patches:
+                    patches.enter_context(patch.dict(sys.modules, {
+                        "asr.sherpa_asr": MagicMock(), "qa.local_qa": MagicMock(),
+                    }))
+                    popen = patches.enter_context(patch("dialogue.native_dialogue.subprocess.Popen"))
+                    patches.enter_context(patch("dialogue.native_dialogue._wait_for_model"))
+                    if runner != "build_tts":
+                        patches.enter_context(patch.object(launcher, "build_tts"))
+                    action = patches.enter_context(patch.object(launcher, runner))
+                    child = popen.return_value
+                    child.poll.return_value = None
+
+                    def inside_session(*args, **kwargs):
+                        child.terminate.assert_not_called()
+                        if failure is not None:
+                            raise failure
+
+                    action.side_effect = inside_session
+                    if failure is None:
+                        run(config)
+                    else:
+                        with self.assertRaises(type(failure)):
+                            run(config)
+                    self.assertEqual(popen.call_args.args[0][:3], [str(binary), "-m", str(model)])
+                    child.terminate.assert_called_once()
+                    child.wait.assert_called_once_with(timeout=5)
 
 
 if __name__ == "__main__":
