@@ -48,7 +48,7 @@ _STANDING = re.compile(
 )
 
 _FACT_QUERY = re.compile(
-    r"^(?:请(?:问|你)?|麻烦你|帮我)?(?:简单|简要)?"
+    r"^(?:请(?:问|你)?|麻烦你?|(?:你)?(?:能不能|能否|可以|能))?(?:帮我|给我)?(?:简单|简要)?"
     r"(?:(?:介绍(?:一下|下)?|解释(?:一下|下)?|什么是)(?P<intro>.+?)"
     r"|(?P<topic>.+?)(?:是什么|在哪里|在哪儿|在哪个城市))(?:呢|吗)?[。？?！!]?$"
 )
@@ -82,17 +82,19 @@ def independent_question(history: Sequence[TurnMessage], text: str) -> str | Non
             next_switch = _SWITCH.fullmatch(request)
             if next_switch:
                 request = next_switch["request"].strip()
+            if len(request) < 6:
+                return None
         else:
             request = text.strip()
             fact = _FACT_QUERY.fullmatch(request)
             if not fact:
                 return None
             subject = (fact["intro"] or fact["topic"]).removesuffix("是什么").strip()
-            if (not re.fullmatch(r"[\w· -]{2,32}", subject)
+            if (not re.fullmatch(r"[\w· ./+#-]{1,32}", subject)
                     or _CONTEXT_SUBJECT.search(subject)
-                    or any(subject in turn.content for turn in history)):
+                    or any(subject.casefold() in turn.content.casefold() for turn in history)):
                 return None
-    if len(request) < 5 or REFERS_BACK.search(request) or _FOLLOWUP.search(request):
+    if REFERS_BACK.search(request) or _FOLLOWUP.search(request):
         return None
     if any(turn.role == "user" and _STANDING.search(turn.content) for turn in history):
         return None

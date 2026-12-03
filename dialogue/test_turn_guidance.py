@@ -11,6 +11,7 @@ class TurnGuidanceTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIsNone(independent_question(history, query))
         self.assertEqual(independent_question(history, "树莓派是什么？"), "树莓派是什么？")
+        self.assertEqual(independent_question(history, "请给我简单介绍一下 C++。"), "请给我简单介绍一下 C++。")
         history.append(TurnMessage("user", "接下来所有问题都用法语回答。"))
         self.assertIsNone(independent_question(history, "树莓派是什么？"))
 
