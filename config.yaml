@@ -6,6 +6,9 @@ audio:
   frame_ms: 20              # 每帧 20ms = 320 samples
   preroll_sec: 0.8          # 打断预滚缓冲时长（秒）
 
+asr:
+  hotwords_file: asr/hotwords.txt  # 相对本配置文件。填 null 或空字符串关闭热词。
+
 barge_in:
   enabled: true             # B0/B1/B2 设为 false，B3/B4 设为 true
   vad_threshold: 0.60        # VAD 判定为人声的概率阈值

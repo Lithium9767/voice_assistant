@@ -455,16 +455,23 @@ class VoiceAssistantEngine:
 
                         partial_text = self.asr.partial()
                         decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
+                        # A short VAD hit can finish before the streaming ASR emits a token.
+                        # Flush its tail once, then release ducking if it still has no words.
+                        release_unknown = (decision == "undecided"
+                                           and ducking_silence_frames * FRAME_MS >= self.backchannel_max_ms)
+                        if release_unknown:
+                            partial_text = self.asr.final()
+                            decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
                         if decision == "barge_in" or ducking_speech_ms >= self.backchannel_max_ms:
                             ducking = False
                             self._trigger_barge_in(replay_preroll=False, reason="semantic_barge_in")
-                        elif decision == "backchannel" and (ducking_silence_frames >= 4 or self.asr.endpoint()):
-                            # 确认仅为附和语：平滑恢复 100% 音量，零卡顿继续原播报
+                        elif release_unknown or (decision == "backchannel" and
+                                                 (ducking_silence_frames >= 4 or self.asr.endpoint())):
                             ducking = False
                             self._set_player_gain(1.0)
                             self.asr.reset()
                             self.logger.event(
-                                "backchannel_ignored",
+                                "backchannel_ignored" if decision == "backchannel" else "ducking_no_transcript",
                                 turn_id=self._turn_id,
                                 text=partial_text,
                                 speech_ms=ducking_speech_ms,

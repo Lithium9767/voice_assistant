@@ -264,7 +264,7 @@ class SherpaStreamingASR(ASR):
                 kwargs["hotwords_score"] = float(hotwords_score)
             self._rec = sherpa_onnx.OnlineRecognizer.from_transducer(**kwargs)
 
-        self._stream = self._rec.create_stream()
+        self.reset()
 
     def model_size_mb(self) -> float:
         """返回当前实际加载的模型文件总大小（MB），不混入同目录未加载的 fp32 副本。"""
@@ -272,20 +272,30 @@ class SherpaStreamingASR(ASR):
         return total / (1024.0 * 1024.0)
 
     def feed(self, frame: np.ndarray) -> None:
+        # Beam search can decode digital silence as “不”. Start the stream on
+        # the first nonzero sample; subsequent quiet frames still drive endpointing.
+        if not self._has_input_signal:
+            if not np.any(frame):
+                return
+            self._has_input_signal = True
         f32 = frame.astype(np.float32) / 32768.0
         self._stream.accept_waveform(SAMPLE_RATE, f32)
         while self._rec.is_ready(self._stream):
             self._rec.decode_stream(self._stream)
 
     def partial(self) -> str:
+        if not self._has_input_signal:
+            return ""
         return self._rec.get_result(self._stream).strip()
 
     def endpoint(self) -> bool:
-        if self._rec.is_endpoint(self._stream):
+        if self._has_input_signal and self._rec.is_endpoint(self._stream):
             return len(self.partial()) > 0
         return False
 
     def final(self) -> str:
+        if not self._has_input_signal:
+            return ""
         # 补少量尾静音，把流式编码器尾部残留字符吐干净
         if self.tail_padding_sec > 0:
             tail = np.zeros(int(self.tail_padding_sec * SAMPLE_RATE), dtype=np.float32)
@@ -295,7 +305,10 @@ class SherpaStreamingASR(ASR):
         return self._rec.get_result(self._stream).strip()
 
     def reset(self) -> None:
-        self._rec.reset(self._stream)
+        # Ducking and barge-in also reset mid-utterance, before an ASR endpoint.
+        # Discard queued audio/features; keep the expensive recognizer loaded.
+        self._stream = self._rec.create_stream()
+        self._has_input_signal = False
 
 
 class TimelineWavMic(AudioSource):

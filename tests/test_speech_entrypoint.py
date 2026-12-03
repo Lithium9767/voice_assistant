@@ -1,0 +1,118 @@
+"""Exercise the normal live entry point without opening an audio device or loading weights."""
+
+import io
+import importlib
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from dataclasses import replace
+from pathlib import Path
+from threading import Event
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+import run_pi_offline as app
+from core.config import load_config
+from core.interfaces import FRAME_SAMPLES
+from tests.test_duplex_modes import (
+    _DuckingPlayer, _StubASR, _StubDialogue, _StubQA, _StubRouter, _StubTTS, _ThresholdVAD,
+)
+
+
+class SpeechEntryPointTests(unittest.TestCase):
+    def test_reset_discards_unconsumed_audio_without_reloading_weights(self):
+        # Ducking may abandon a stream before the recognizer sees an endpoint.
+        with patch.dict(sys.modules, {"sherpa_onnx": Mock(), "soundfile": Mock()}):
+            adapter = importlib.import_module("asr.sherpa_asr").SherpaStreamingASR
+            asr = adapter.__new__(adapter)
+            recognizer = Mock()
+            old_stream = object()
+            asr._rec, asr._stream = recognizer, old_stream
+            asr.reset()
+            self.assertIs(asr._rec, recognizer)
+            self.assertIs(asr._stream, recognizer.create_stream.return_value)
+            self.assertIsNot(asr._stream, old_stream)
+
+    def test_hotwords_follow_yaml_into_asr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            config_path = folder / "custom.yaml"
+            (folder / "words.txt").write_text("加 油 站", encoding="utf-8")
+            speech = Mock()
+            with (patch.dict(sys.modules, {"asr.sherpa_asr": speech}),
+                  patch("qa.local_qa.LocalQA"), patch("qa.local_qa.IntentRouter"),
+                  patch.object(app, "build_dialogue"), patch.object(app, "build_tts"),
+                  redirect_stdout(io.StringIO())):
+                for value, expected in (("words.txt", str(folder / "words.txt")), ("null", ""), ("''", "")):
+                    config_path.write_text(f"asr: {{hotwords_file: {value}}}", encoding="utf-8")
+                    app.build_models(load_config(config_path))
+                    self.assertEqual(speech.SherpaStreamingASR.call_args.kwargs["hotwords_file"], expected)
+                config_path.write_text("asr: {hotwords_file: absent.txt}", encoding="utf-8")
+                with self.assertWarnsRegex(UserWarning, "absent.txt"):
+                    app.build_models(load_config(config_path))
+                self.assertEqual(speech.SherpaStreamingASR.call_args.kwargs["hotwords_file"], "")
+
+        self.assertTrue(load_config().hotwords_file.is_file())
+
+    def test_multi_keeps_wake_word_gate(self):
+        config = load_config()
+        config = replace(config, duplex_options={**config.duplex_options, "mode": "multi"})
+        with patch("qa.kws.WakeWordSpotter") as spotter:
+            options = app.live_options(config, _StubQA(), _StubDialogue())
+        self.assertIs(options["kws"], spotter.return_value)
+        self.assertNotIn("backchannel_filter", options)
+
+    def run_single(self, utterance):
+        # Wait for the first real engine playback event before injecting the interruption.
+        playback_started = Event()
+        silence = np.zeros(FRAME_SAMPLES, dtype=np.int16)
+        first = np.full_like(silence, 2000)
+        interrupt = np.full_like(silence, utterance)
+
+        def frames():
+            yield from [first] * 4 + [silence] * 3
+            self.assertTrue(playback_started.wait(3), "First reply did not start")
+            yield from [silence] * 45 + [interrupt] * 6 + [silence] * 40
+
+        source = Mock()
+        stream = frames()
+        source.read.side_effect = lambda: next(stream, None)
+        player = _DuckingPlayer()
+        original_play = player.play
+
+        def play(*args, **kwargs):
+            original_play(*args, **kwargs)
+            playback_started.set()
+
+        player.play = play
+        models = (_ThresholdVAD(), _StubASR(), _StubRouter(), _StubQA(), _StubDialogue(), _StubTTS())
+        with tempfile.TemporaryDirectory() as tmp:
+            config = replace(load_config(), log_dir=Path(tmp))
+            with (patch.object(app, "build_models", return_value=models),
+                  patch.dict(sys.modules, {"asr.sherpa_asr": Mock(SoundDeviceMic=lambda: source),
+                                           "tts.sherpa_tts": Mock(SoundDevicePlayer=lambda **_: player)}),
+                  redirect_stdout(io.StringIO())):
+                app.run_live(config)
+            log = next(Path(tmp).glob("*.jsonl")).read_text(encoding="utf-8")
+        return player, [json.loads(line) for line in log.splitlines()]
+
+    def test_live_acknowledgement_restores_volume(self):
+        player, events = self.run_single(3000)  # fixture ASR produces 嗯嗯
+        self.assertEqual([e["text"] for e in events if e["event"] == "backchannel_ignored"], ["嗯嗯"])
+        self.assertFalse(any(e["event"] == "barge_in_triggered" for e in events))
+        self.assertEqual(player.gains, [0.3, 1.0])
+
+    def test_live_substantive_interruption_stops_playback_and_starts_second_turn(self):
+        player, events = self.run_single(4000)  # fixture ASR produces 先去加油站
+        self.assertIn("semantic_barge_in", [e["reason"] for e in events if e["event"] == "barge_in_triggered"])
+        self.assertTrue(any(e["event"] == "asr_final" and e["text"] == "先去加油站" for e in events))
+        self.assertGreaterEqual(player.flushed, 1)
+
+    def test_live_short_untranscribed_sound_releases_ducking(self):
+        player, events = self.run_single(1500)  # VAD fires, ASR produces no words
+        self.assertIn("ducking_no_transcript", [e["event"] for e in events])
+        self.assertFalse(any(e["event"] == "barge_in_triggered" for e in events))
+        self.assertEqual(player.gains, [0.3, 1.0])

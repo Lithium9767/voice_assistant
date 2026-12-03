@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import time
+import warnings
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -82,9 +83,14 @@ def build_models(config: RuntimeConfig | None = None, *, live: bool = False,
     )
 
     print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-14M (2 threads)...", flush=True)
+    hotwords_file = config.hotwords_file
+    if hotwords_file is not None and not hotwords_file.is_file():
+        warnings.warn(f"Hotword file missing: {hotwords_file}. Continuing without hotwords.", stacklevel=2)
+        hotwords_file = None
     asr = SherpaStreamingASR(
         os.path.join(sherpa_root, "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23"),
         num_threads=2,
+        hotwords_file=str(hotwords_file) if hotwords_file else "",
     )
 
     print(f"[Init] Loading the D2 FAQ ({config.qa_backend}) and calibrated intent router...", flush=True)
@@ -132,8 +138,15 @@ def _run_demo(config, models) -> None:
         sf.write(path, samples, tts.sample_rate)
         return len(samples) / tts.sample_rate
 
-    dur1 = write_prompt_wav(q1_wav, "简单介绍一下树莓派是什么。")
-    dur2 = write_prompt_wav(q2_wav, "我们换个话题，聊聊今天天气。")
+    options = live_options(config, qa, dialogue)
+    first_prompt = "简单介绍一下树莓派是什么。"
+    interruption = "我们换个话题，聊聊今天天气。"
+    if options.get("idle_wakeup"):
+        first_prompt = "你好小派。" + first_prompt
+    if options["mode"] == "multi":
+        interruption = "你好小派。" + interruption
+    dur1 = write_prompt_wav(q1_wav, first_prompt)
+    dur2 = write_prompt_wav(q2_wav, interruption)
     print(f"  Turn 1 wav ({dur1:.2f}s) & Turn 2 barge-in wav ({dur2:.2f}s) ready.", flush=True)
 
     # 从第一段音频结束算起，给 ASR 判停与问答播放留出时间。
@@ -163,7 +176,7 @@ def _run_demo(config, models) -> None:
         tts=tts,
         player=player,
         logger=logger,
-        **config.engine_options,
+        **options,
     )
     print(f"\n>>> Starting 100% OFFLINE Pi full-duplex demo (barge-in scheduled at t={barge_in_at}s)...", flush=True)
     engine.run()
@@ -179,6 +192,7 @@ def _run_demo(config, models) -> None:
 
 
 def live_options(config, qa, dialogue):
+    from asr.backchannel import RuleBackchannelFilter
     from qa.fusion import RetrieveThenGenerate
     from qa.kws import WakeWordSpotter
 
@@ -186,6 +200,8 @@ def live_options(config, qa, dialogue):
     duplex = config.duplex_options
     options.update(mode=duplex["mode"], ducking_gain=duplex["ducking_gain"],
                    backchannel_max_ms=duplex["backchannel_max_ms"])
+    if duplex["mode"] == "single":
+        options["backchannel_filter"] = RuleBackchannelFilter(max_ms=duplex["backchannel_max_ms"])
     if duplex["mode"] == "multi" or duplex["kws_enabled"]:
         options["kws"] = WakeWordSpotter(
             os.environ.get("QA_KWS_MODEL_DIR", "~/models/kws"),

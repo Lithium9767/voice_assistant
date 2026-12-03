@@ -32,6 +32,7 @@ class RuntimeConfig:
     qa_backend: str = "bm25"
     qa_polish: bool = False
     qa_threads: int = 4
+    hotwords_file: Path | None = None
     dialogue_options: dict[str, str] = field(default_factory=DEFAULT_DIALOGUE_OPTIONS.copy)
 
 
@@ -114,6 +115,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> RuntimeConfig:
             raise ValueError(f"{path}: dialogue.{key} must contain a path")
         location = Path(dialogue_options[key]).expanduser()
         dialogue_options[key] = str(path.parent.resolve() / location)
+    hotwords = section("asr").get("hotwords_file")
+    if hotwords is not None and not isinstance(hotwords, str):
+        raise ValueError(f"{path}: asr.hotwords_file must be a path or null")
+    hotwords_file = (path.parent / Path(hotwords).expanduser()).resolve() if hotwords else None
     return RuntimeConfig(options, Path(setting("logging", "dir", "logs")).expanduser(),
                          duplex_options, backend, setting("qa", "polish", False), qa_threads,
-                         dialogue_options=dialogue_options)
+                         dialogue_options=dialogue_options, hotwords_file=hotwords_file)
