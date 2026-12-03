@@ -1,0 +1,5 @@
+gain_db,threshold,frames,q60,q75,q85,longest_q75_positive_frames,early15,response15,miss15,early20
+0.0,0.55,5,0,0,0,0,1,9,5,1
+0.0,0.55,6,0,0,0,0,1,9,5,1
+0.0,0.6,5,0,0,0,0,0,10,5,0
+0.0,0.6,6,0,0,0,0,0,10,5,0

@@ -34,6 +34,7 @@ outputs/
 !asr/results/*.md
 !tts/results/*.csv
 !dialogue/results/*.csv
+!docs/phase2_data/*.csv
 qa/tests/_tmp/
 
 # OS / IDE

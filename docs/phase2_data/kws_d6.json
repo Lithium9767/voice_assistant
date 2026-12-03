@@ -1,0 +1,204 @@
+{
+  "word": "你好小派",
+  "holdout": "m5",
+  "baseline_development": {
+    "boost": 3.0,
+    "threshold": 0.35,
+    "variants": 1,
+    "foil_boost": 0.0,
+    "pos_n": 6,
+    "pos_hit": 6,
+    "neg_n": 6,
+    "neg_hit": 1,
+    "neg_seconds": 17.055
+  },
+  "development": {
+    "boost": 3.0,
+    "threshold": 0.35,
+    "variants": 1,
+    "foil_boost": 1.5,
+    "pos_n": 6,
+    "pos_hit": 6,
+    "neg_n": 6,
+    "neg_hit": 0,
+    "neg_seconds": 17.055
+  },
+  "held_out": {
+    "boost": 3.0,
+    "threshold": 0.35,
+    "variants": 1,
+    "foil_boost": 1.5,
+    "pos_n": 3,
+    "pos_hit": 3,
+    "neg_n": 3,
+    "neg_hit": 0,
+    "neg_seconds": 8.337
+  },
+  "background": null,
+  "dev_clips": [
+    {
+      "speaker": "m3",
+      "file": "m3_kws_01.wav",
+      "prompt": "你好小派",
+      "label": "kws_pos",
+      "seconds": 2.184,
+      "hit_times_s": [
+        2.1
+      ]
+    },
+    {
+      "speaker": "m3",
+      "file": "m3_kws_02.wav",
+      "prompt": "你好小派，今天天气怎么样",
+      "label": "kws_pos",
+      "seconds": 3.432,
+      "hit_times_s": [
+        1.8
+      ]
+    },
+    {
+      "speaker": "m3",
+      "file": "m3_kws_03.wav",
+      "prompt": "你好小派，先去加油站",
+      "label": "kws_pos",
+      "seconds": 3.198,
+      "hit_times_s": [
+        1.8
+      ]
+    },
+    {
+      "speaker": "m3",
+      "file": "m3_kws_04.wav",
+      "prompt": "你好小白，今天去哪吃饭",
+      "label": "kws_hard_neg",
+      "seconds": 3.588,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m3",
+      "file": "m3_kws_05.wav",
+      "prompt": "小排骨做得不错啊",
+      "label": "kws_hard_neg",
+      "seconds": 3.068,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m3",
+      "file": "m3_kws_06.wav",
+      "prompt": "今天下午三点在实验室开会",
+      "label": "kws_neg",
+      "seconds": 3.978,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_01.wav",
+      "prompt": "你好小派",
+      "label": "kws_pos",
+      "seconds": 1.429,
+      "hit_times_s": [
+        1.8
+      ]
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_02.wav",
+      "prompt": "你好小派，今天天气怎么样",
+      "label": "kws_pos",
+      "seconds": 2.5386875,
+      "hit_times_s": [
+        1.5
+      ]
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_03.wav",
+      "prompt": "你好小派，先去加油站",
+      "label": "kws_pos",
+      "seconds": 2.24,
+      "hit_times_s": [
+        1.5
+      ]
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_04.wav",
+      "prompt": "你好小白，今天去哪吃饭",
+      "label": "kws_hard_neg",
+      "seconds": 2.4746875,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_05.wav",
+      "prompt": "小排骨做得不错啊",
+      "label": "kws_hard_neg",
+      "seconds": 1.621,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m4",
+      "file": "m4_kws_06.wav",
+      "prompt": "今天下午三点在实验室开会",
+      "label": "kws_neg",
+      "seconds": 2.325,
+      "hit_times_s": []
+    }
+  ],
+  "held_out_clips": [
+    {
+      "speaker": "m5",
+      "file": "m5_kws_01.wav",
+      "prompt": "你好小派",
+      "label": "kws_pos",
+      "seconds": 2.4093125,
+      "hit_times_s": [
+        2.1
+      ]
+    },
+    {
+      "speaker": "m5",
+      "file": "m5_kws_02.wav",
+      "prompt": "你好小派，今天天气怎么样",
+      "label": "kws_pos",
+      "seconds": 2.9426875,
+      "hit_times_s": [
+        1.5
+      ]
+    },
+    {
+      "speaker": "m5",
+      "file": "m5_kws_03.wav",
+      "prompt": "你好小派，先去加油站",
+      "label": "kws_pos",
+      "seconds": 2.6866875,
+      "hit_times_s": [
+        1.5
+      ]
+    },
+    {
+      "speaker": "m5",
+      "file": "m5_kws_04.wav",
+      "prompt": "你好小白，今天去哪吃饭",
+      "label": "kws_hard_neg",
+      "seconds": 3.1986875,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m5",
+      "file": "m5_kws_05.wav",
+      "prompt": "小排骨做得不错啊",
+      "label": "kws_hard_neg",
+      "seconds": 2.1106875,
+      "hit_times_s": []
+    },
+    {
+      "speaker": "m5",
+      "file": "m5_kws_06.wav",
+      "prompt": "今天下午三点在实验室开会",
+      "label": "kws_neg",
+      "seconds": 3.028,
+      "hit_times_s": []
+    }
+  ]
+}
