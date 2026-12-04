@@ -15,7 +15,7 @@ EngineOptions = dict[str, bool | int | float]
 DuplexOptions = dict[str, str | bool | int | float]
 DEFAULT_DIALOGUE_OPTIONS = {
     "backend": "llama_cpp",
-    "model_path": "~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "model_path": "~/models/llm/Qwen3-0.6B-Q4_K_M.gguf",
     "server_bin": "/opt/venv/bin/llama-server",
     "threads": 3,
     "n_ctx": 512,

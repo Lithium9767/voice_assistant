@@ -31,7 +31,7 @@ logging:
 
 dialogue:
   backend: llama_server     # llama_cpp 或 llama_server
-  model_path: ~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  model_path: ~/models/llm/Qwen3-0.6B-Q4_K_M.gguf
   server_bin: /opt/venv/bin/llama-server  # pi64 原生后端的可执行文件
   threads: 3
   n_ctx: 512
