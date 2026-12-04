@@ -49,8 +49,11 @@ _STANDING = re.compile(
 
 _FACT_QUERY = re.compile(
     r"^(?:请(?:问|你)?|麻烦你?|(?:你)?(?:能不能|能否|可以|能))?(?:帮我|给我)?(?:简单|简要)?"
-    r"(?:(?:介绍(?:一下|下)?|解释(?:一下|下)?|什么是)(?P<intro>.+?)"
-    r"|(?P<topic>.+?)(?:是什么|在哪里|在哪儿|在哪个城市))(?:呢|吗)?[。？?！!]?$"
+    r"(?:(?:介绍(?:一下|下)?|解释(?:一下|下)?|说(?:一下|下|说)|讲(?:一下|下|讲)|对比(?:一下|下)?|什么是)(?P<intro>.+?)"
+    r"|(?P<topic>.+?)(?:是什么|在哪里|在哪儿|在哪个城市|有什么区别|的区别))(?:呢|吗)?[。？?！!]?$"
+)
+_BARE_TOPIC_SWITCH = re.compile(
+    r"^(?:(?:好的?|嗯|行|停一下|等一下)[，,。！!\s]*)?(?:我们|咱们|我)?(?:想|来|可以)?换(?:一?个|下)话题(?:吧)?[。！!？?]?$"
 )
 _CONTEXT_SUBJECT = re.compile(
     r"这|那|[我你他她它]|上[述文]|前[述者]|后者|刚才|所谓|该(?:校|项目|方案|公司|词)|"
@@ -86,6 +89,8 @@ def independent_question(history: Sequence[TurnMessage], text: str) -> str | Non
                 return None
         else:
             request = text.strip()
+            if _BARE_TOPIC_SWITCH.fullmatch(request):
+                return request
             fact = _FACT_QUERY.fullmatch(request)
             if not fact:
                 return None

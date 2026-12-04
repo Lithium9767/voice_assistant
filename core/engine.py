@@ -46,7 +46,7 @@ from core.sentence_splitter import StreamingSentenceSplitter
 MAX_EMPTY_TRANSCRIPT_SILENCE_MS = 700
 
 # Ambiguous strings such as “书没派” are corrected only when used as a topic.
-_ASR_NAMES = {"书没派": "树莓派", "难开大学": "南开大学"}
+_ASR_NAMES = {"书没派": "树莓派", "难开大学": "南开大学", "很难开大学": "和南开大学"}
 _ASR_NAME_PATTERN = re.compile("|".join(map(re.escape, _ASR_NAMES)))
 _TOPIC_BEFORE = re.compile(r"(?:介绍一下|介绍|了解一下|说说|关于|对比一下|去参观)$")
 _TOPIC_AFTER = re.compile(r"(?:是什么|是哪|是不是|有什么|有哪些|在哪|怎么样|怎么用|如何|能做什么|的(?:用途|功能|校区|历史|地址))")
@@ -113,6 +113,7 @@ class VoiceAssistantEngine:
         idle_wakeup: bool = False,
         qa_reply_stream: Callable[[str, float, float, Sequence[TurnMessage]], Iterator[str]] | None = None,
         on_wakeup: Callable[[str], None] | None = None,
+        on_chat_thinking: Callable[[], None] | None = None,
     ):
         self.mic = mic
         self.vad = vad
@@ -121,6 +122,7 @@ class VoiceAssistantEngine:
         self.qa = qa
         self.qa_reply_stream = qa_reply_stream
         self.on_wakeup = on_wakeup
+        self.on_chat_thinking = on_chat_thinking
         self.dialogue = dialogue
         self.tts = tts
         self.player = player
@@ -270,6 +272,8 @@ class VoiceAssistantEngine:
                 if accepted_answer is not None:
                     stream = self.qa_reply_stream(accepted_answer, score, margin, history_snapshot)
                 else:
+                    if self.on_chat_thinking is not None:
+                        self.on_chat_thinking()
                     stream = self.dialogue.stream(history_snapshot, user_text)
                 try:
                     for delta in stream:

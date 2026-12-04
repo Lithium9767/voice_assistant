@@ -26,7 +26,7 @@ SYSTEM_PROMPT = (
     "如果满足条件的答案不止一个，就按用户的要求给全。确实缺少关键事实时，问清具体缺什么。"
     "有足够资料就直接作答，遵守用户要求的措辞，只说一两句可以朗读的最终回复。"
 )
-LIVE_SYSTEM_PROMPT = "用一两句中文口语回答，以用户最新确认的信息为准，缺资料先问。"
+LIVE_SYSTEM_PROMPT = "用一两句口语回答，不分点，以最新确认信息为准，缺资料先问。"
 
 
 def _messages(history: Sequence[TurnMessage], text: str, *, prompt_budget: int,

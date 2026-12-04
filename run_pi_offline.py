@@ -283,6 +283,11 @@ def _run_live(config, models) -> None:
             if options.get("idle_wakeup"):
                 chime = _make_wakeup_chime(tts.sample_rate)
                 options["on_wakeup"] = lambda _kw: player.play(chime, sentence_id=0, sentence_text="")
+            filler_chunks = [chunk for chunk in tts.synth("嗯，让我想想") if len(chunk)]
+            if filler_chunks:
+                import numpy as np
+                filler_audio = np.concatenate(filler_chunks).astype(np.float32)
+                options["on_chat_thinking"] = lambda: player.play(filler_audio, sentence_id=0, sentence_text="")
             engine = VoiceAssistantEngine(
                 mic=mic, vad=vad, asr=asr, router=router, qa=qa, dialogue=dialogue,
                 tts=tts, player=player, logger=logger, **options,

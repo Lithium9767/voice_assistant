@@ -11,7 +11,7 @@ from typing import List
 
 FIRST_SPLIT_PUNCT = set("，,、；;：:。！？!?.…")
 END_PUNCT = set("。！？!?.\n")
-CLAUSE_PUNCT = set("，,；;")
+CLAUSE_PUNCT = set("，,；;：:")
 MIN_CLAUSE_CHARS = 15
 
 
