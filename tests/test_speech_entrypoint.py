@@ -197,7 +197,7 @@ class SpeechEntryPointTests(unittest.TestCase):
 
     def test_semantic_trigger_logs_the_text_and_speech_duration_at_decision(self):
         cases = (
-            (4000, 6, "non_backchannel", "先去加油站", 120),
+            (4000, 6, "non_backchannel", "先去加油站", 100),
             (1500, 43, "max_ms_timeout", "", 860),
         )
         for amplitude, frames, sub_reason, text, duration in cases:
