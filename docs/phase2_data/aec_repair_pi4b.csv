@@ -1,0 +1,12 @@
+﻿test,source,channel,rms_dbfs,transcript,evidence,quantum_frames,aec_block,waveform_r,volume_percent,threshold,pga_db,input_seconds,raw_FL_rms_dbfs,aec_rms_dbfs,peak_mic_dbfs,clipped_samples,live_false_stops,offline_gate_bouts,trials,early_gates,in_window_gates,missed_gates
+near_only_original,live,raw,-59.54,等一下改成周日,near-zero-level.json,,,,,,,,,,,,,,,,,
+near_only_original,live,aec,-63.51,,near-zero-level.json,,,,,,,,,,,,,,,,,
+same_near_clip_timing_AB,isolated_pipewire_replay,,,等一下,private-near-summary.json,1024,default 480/48000,0.136,,,,,,,,,,,,,,
+same_near_clip_timing_AB,isolated_pipewire_replay,,,等一下改成周日,private-near-summary.json,960,960/48000,0.9922,,,,,,,,,,,,,,
+quiet_60s,live,,,,stock18-quiet/run-20261202-220917,960,,,60,0.5,18,60,-34.84,-54.438,-13.972,0,0,,,,,
+quiet_60s,live,,,,stock18-quiet/run-20261202-220917,960,,,75,0.5,18,60,-25.879,-52.93,-6.556,0,1,,,,,
+quiet_60s,live,,,,stock18-quiet/run-20261202-220917,960,,,85,0.5,18,60,-22.469,-53.571,-3.522,0,0,,,,,
+quiet_60s_final_threshold,replay_of_live_aec_capture,,,,gate_sweep_0.csv; prior 75% capture includes actual flush,960,,,60,0.6,18,60,,,,,,0,,,,
+quiet_60s_final_threshold,replay_of_live_aec_capture,,,,gate_sweep_0.csv; prior 75% capture includes actual flush,960,,,75,0.6,18,60,,,,,,0,,,,
+quiet_60s_final_threshold,replay_of_live_aec_capture,,,,gate_sweep_0.csv; prior 75% capture includes actual flush,960,,,85,0.6,18,60,,,,,,0,,,,
+previous_verified_double_talk,modeled_replay,,,,gate_sweep_0.csv; archived mic scaled before WebRTC; gate window is a timing proxy,,,,,0.6,18,,,,,,,,15,0,10,5

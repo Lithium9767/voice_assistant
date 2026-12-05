@@ -6,10 +6,13 @@ audio:
   frame_ms: 20              # 每帧 20ms = 320 samples
   preroll_sec: 0.8          # 打断预滚缓冲时长（秒）
 
+asr:
+  hotwords_file: asr/hotwords.txt  # 相对本配置文件。填 null 或空字符串关闭热词。
+
 barge_in:
   enabled: true             # B0/B1/B2 设为 false，B3/B4 设为 true
-  vad_threshold: 0.5        # VAD 判定为人声的概率阈值
-  trigger_frames: 6         # 连续 N 帧判定为有效打断（6 * 20ms = 120ms）
+  vad_threshold: 0.35        # VAD 判定为人声的概率阈值（配合 pure_aec 静默底噪 0.002，60% 外放正常音量轻松打断）
+  trigger_frames: 4         # 4 帧 × 20 ms = 80 ms 连续语音判定窗
 
 streaming:
   enabled: true             # B0 设为 false（整句串行），B2+ 设为 true（分句流式）
@@ -17,6 +20,8 @@ streaming:
   min_first_chunk_chars: 4       # 首块最短字数，避免单字切分
 
 qa:
+  backend: bm25             # bm25 / bge / hybrid；后两项读取板端 BGE 模型
+  polish: false             # true 时使用本地对话模型润色通过阈值的 FAQ 答案
   score_threshold: 0.65     # QA 可答置信度阈值（低于阈值回退至对话模型）
   margin_threshold: 0.10    # Top1 与 Top2 的最小间隔
 
@@ -24,8 +29,16 @@ logging:
   dir: logs
   format: jsonl
 
+dialogue:
+  backend: llama_server     # llama_cpp 或 llama_server
+  model_path: ~/models/llm/Qwen3-0.6B-Q4_K_M.gguf
+  server_bin: /opt/venv/bin/llama-server  # pi64 原生后端的可执行文件
+  threads: 3
+  n_ctx: 512
+  max_tokens: 48
+
 duplex:
   mode: single              # single（单人软打断拒附和）| multi（多人唤醒词门控）
   ducking_gain: 0.3         # single 模式偷听验证期间播报音量压低比例 (0.0~1.0)
-  backchannel_max_ms: 700   # 超过此时长直接判为实质打断（毫秒）
+  backchannel_max_ms: 850   # 累计人声上限（含触发压低音量的帧）；20 ms 一帧，最早在 860 ms 超时
   kws_enabled: false        # multi 模式或待机唤醒时设为 true

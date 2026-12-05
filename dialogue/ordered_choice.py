@@ -30,9 +30,18 @@ _CLOCK = re.compile(
 )
 _VALUE = re.compile(r"[\w\u3400-\u9fff·:：.\- ]{1,24}")
 _OPEN_ENDED = re.compile(r"等等|之类|其他|其它|例如|比如|不确定|可能|或者|或是|然后|接下来|等$|等候")
+_NICKNAME = r"[\w·-]{1,12}(?: [A-Za-z0-9-]{1,12})?"
+_SPOKEN_NAME = rf"""(?:“{_NICKNAME}”|「{_NICKNAME}」|‘{_NICKNAME}’|"{_NICKNAME}"|{_NICKNAME})"""
+_SPOKEN_NAMES = re.compile(
+    rf"(?:你|我们|大家)?(?:也)?可以叫(?P<who>[我你它她他]?)\s*(?P<a>{_SPOKEN_NAME})\s*[，,]\s*"
+    rf"(?:也|还)可以叫(?P=who)\s*(?P<b>{_SPOKEN_NAME})"
+)
+_NAMING = re.compile(r"名字|名称|昵称|称呼|起名|取名|叫什么|怎么叫")
+_UNFINISHED_NAMES = re.compile(r"等等|之类|比如|例如|还有|其他|其它|也行|什么的|…|\.{2,}")
 _ACTION = r"改(?:用|选|成|为|坐)|换(?:用|到|成|为|坐)|使用|用|选(?:择|取)?|取|挑"
 _PREFIX = r"(?:(?:还是|那就|请|帮我|再|就|先|改|现在)\s*)*"
-_LIST_REF = r"(?:候选|备选|列表|名单|顺序)(?:名单|选项|列表)?(?:里|中|中的|里的)?"
+_SPEAKER_REF = r"你(?:刚才|之前)?(?:提(?:到|过)?|说(?:过)?|给出)的"
+_LIST_REF = rf"(?:(?:候选|备选|列表|名单|顺序)(?:名单|选项|列表)?(?:里|中|中的|里的)?|{_SPEAKER_REF})"
 _UNIT = rf"(?:个(?:{_NAME_WORDS}|选项|方案)?|项|条|趟(?:班车)?|班(?:车)?|{_NAME_WORDS})"
 _ORDINAL = re.compile(rf"{_PREFIX}(?:{_ACTION})\s*(?P<ref>{_LIST_REF})?\s*第\s*(?P<index>{_NUM})\s*(?P<unit>{_UNIT})(?:吧|就行|即可)?")
 _PREVIOUS_ORDINAL = re.compile(rf"{_PREFIX}(?:{_ACTION})\s*(?:{_LIST_REF})?\s*第\s*(?P<index>{_NUM})\s*{_UNIT}")
@@ -41,7 +50,7 @@ _RELATIVE = re.compile(
     rf"(?P<direction>下|上|后|前|晚|早)\s*(?:一|1|１)?\s*(?P<unit>{_UNIT}))(?:的)?(?:吧|就行|即可)?"
 )
 _KEEP = re.compile(r"(?:原来的?)?(?:其他|其余|其余内容|其他内容|称呼|叫法|开场|问候|其它细节)(?:都)?(?:保持)?(?:一样|不变|照旧|原样|相同)")
-_REPEAT = re.compile(r"(?:(?:请|帮我|再|重新|完整|原样|按原句|直接)\s*)*(?:说|读|念|重说)(?:完整的话|一遍|一次)(?:吧|就行|即可)?")
+_REPEAT = re.compile(r"(?:(?:请|帮我|再|重新|完整|原样|按原句|直接)\s*)*(?:说|读|念|重说)(?:完整的话|一整句|整句|一遍|一次)(?:吧|就行|即可)?")
 _JUST_VALUE = re.compile(rf"(?:(?:只|直接|请|帮我)\s*)*(?:告诉我|说出|说一下|读出|回答)(?:这项|这一项|它的)?(?:{_NAME_WORDS}|{_TIME_WORDS}|选项|结果)(?:吧|就行|即可)?")
 _STATUS = re.compile(r"(?:那一?班|原来那一?班|上一个|原选项|之前那一项)(?:赶不上|来不及|不行|用不了)(?:了)?")
 _STATEMENT = re.compile(r"[。！？!?；;\n]+|(?<![0-9])\.(?![0-9])")
@@ -53,6 +62,7 @@ class _MenuData:
     kind: str
     order: str
     turn: int
+    spoken_by_assistant: bool
 
 
 @dataclass(frozen=True)
@@ -61,7 +71,7 @@ class _Request:
     direction: str
     kind: str
     preserve: bool
-    reference: bool
+    reference: str
 
 
 def _key(text: str) -> str:
@@ -143,13 +153,26 @@ def _menus(history: Sequence[TurnMessage]) -> list[_MenuData]:
             continue
         for sentence in _STATEMENT.split(spoken):
             match = _MENU.search(sentence)
-            if not match:
-                continue
-            values = _values(sentence[match.end():])
-            if not values:
-                continue
-            order = match["order"] or match["implicit"] or ""
-            label = match["label"] or ""
+            if match:
+                values = _values(sentence[match.end():])
+                if not values:
+                    continue
+                order = match["order"] or match["implicit"] or ""
+                label = match["label"] or ""
+            else:
+                names = _SPOKEN_NAMES.fullmatch(sentence.strip())
+                if not names or _UNFINISHED_NAMES.search(spoken):
+                    continue
+                previous_turn = history[turn - 1].content if turn else ""
+                quoted = all(names[key][0] in '“「‘"' for key in ("a", "b"))
+                if not (names["who"] or quoted or _NAMING.search(previous_turn)):
+                    continue
+                values = tuple(names[key].strip('“”「」‘’"') for key in ("a", "b"))
+                if any(re.search(r"或|等$", value) for value in values) or _key(values[0]) == _key(values[1]):
+                    continue
+                if not names["who"] and not quoted and any(value[0] in "我你它她他" for value in values):
+                    continue
+                order, label = "", "昵称"
             count = re.match(rf"({_NUM})(?:趟|个|项)", label)
             if count and _number(count[1]) != len(values):
                 continue
@@ -162,18 +185,19 @@ def _menus(history: Sequence[TurnMessage]) -> list[_MenuData]:
                 order = previous.order
             if previous and previous.kind and not kind:
                 kind = previous.kind
-            groups[key] = _MenuData(values, kind, order, turn)
+            assistant_list = message.role == "assistant" or bool(previous and previous.spoken_by_assistant)
+            groups[key] = _MenuData(values, kind, order, turn, assistant_list)
     return list(groups.values())
 
 
 def _request(text: str) -> _Request | None:
-    selected: tuple[int | None, str, str, bool] | None = None
+    selected: tuple[int | None, str, str, str] | None = None
     preserve = False
     just_value = False
     kind = ""
     for clause in re.split(r"[，,。！？!?；;\n]", text):
         clause = clause.strip()
-        if not clause:
+        if not clause or clause in ("等一下", "等下", "等等"):
             continue
         ordinal = _ORDINAL.fullmatch(clause)
         relative = _RELATIVE.fullmatch(clause)
@@ -184,9 +208,9 @@ def _request(text: str) -> _Request | None:
                 index = _number(ordinal["index"]) - 1
                 if index < 0:
                     return None
-                selected = (index, "", _kind(ordinal["unit"]), bool(ordinal["ref"]))
+                selected = (index, "", _kind(ordinal["unit"]), ordinal["ref"] or "")
             else:
-                selected = (None, relative["direction"], _kind(relative["unit"]), bool(relative["ref"]))
+                selected = (None, relative["direction"], _kind(relative["unit"]), relative["ref"] or "")
         elif _KEEP.fullmatch(clause) or _REPEAT.fullmatch(clause):
             preserve = True
         elif _JUST_VALUE.fullmatch(clause):
@@ -250,6 +274,8 @@ def exact_choice_reply(history: Sequence[TurnMessage], text: str) -> str | None:
     prior = next(((i, turn.content) for i, turn in reversed(list(enumerate(recent))) if turn.role == "user"), (-1, ""))
     viable = []
     for menu in _menus(recent):
+        if re.fullmatch(_SPEAKER_REF, request.reference) and not menu.spoken_by_assistant:
+            continue
         if request.kind and menu.kind and request.kind != menu.kind:
             continue
         # A list that was just read aloud contains every option, not a selection.

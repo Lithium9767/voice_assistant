@@ -23,34 +23,8 @@ def _find_one(pattern: str) -> str:
     return hits[0]
 
 
-class SherpaVitsTTS(TTS):
-    """基于 vits-icefall-zh-aishell3 的快速中文合成（Pi 4 实测 4 线程 RTF=0.227，短首块 0.38s）。"""
-
-    def __init__(
-        self,
-        model_dir: str,
-        num_threads: int = 4,
-        default_sid: int = 21,
-        speed: float = 1.0,
-        warmup: bool = False,
-        warmup_text: str = "你好",
-    ):
-        model = _find_one(os.path.join(model_dir, "*.onnx"))
-        lexicon = _find_one(os.path.join(model_dir, "lexicon.txt"))
-        tokens = _find_one(os.path.join(model_dir, "tokens.txt"))
-
-        cfg = sherpa_onnx.OfflineTtsConfig(
-            model=sherpa_onnx.OfflineTtsModelConfig(
-                vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                    model=model,
-                    lexicon=lexicon,
-                    tokens=tokens,
-                ),
-                provider="cpu",
-                num_threads=num_threads,
-            ),
-            max_num_sentences=1,
-        )
+class _SherpaTTS(TTS):
+    def __init__(self, cfg, default_sid: int, speed: float):
         self._tts = sherpa_onnx.OfflineTts(cfg)
         self._sr = int(self._tts.sample_rate)
         self.default_sid = default_sid
@@ -58,15 +32,12 @@ class SherpaVitsTTS(TTS):
         self._cancel = threading.Event()
         self._generation_lock = threading.Lock()
         self._generation = 0
-        if warmup:
-            self.warmup(warmup_text)
 
     @property
     def sample_rate(self) -> int:
         return self._sr
 
     def warmup(self, text: str = "你好") -> None:
-        """Run one discarded synthesis so the first real turn pays no model setup cost."""
         text = text.strip()
         if text:
             self._tts.generate(text, sid=self.default_sid, speed=self.speed)
@@ -105,6 +76,51 @@ class SherpaVitsTTS(TTS):
         with self._generation_lock:
             self._generation += 1
             self._cancel.set()
+
+
+class SherpaVitsTTS(_SherpaTTS):
+    """基于 vits-icefall-zh-aishell3 的快速中文合成（Pi 4 实测 4 线程 RTF=0.227，短首块 0.38s）。"""
+
+    def __init__(self, model_dir: str, num_threads: int = 4, default_sid: int = 21, speed: float = 1.0):
+        model = _find_one(os.path.join(model_dir, "*.onnx"))
+        lexicon = _find_one(os.path.join(model_dir, "lexicon.txt"))
+        tokens = _find_one(os.path.join(model_dir, "tokens.txt"))
+
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                vits=sherpa_onnx.OfflineTtsVitsModelConfig(
+                    model=model,
+                    lexicon=lexicon,
+                    tokens=tokens,
+                ),
+                provider="cpu",
+                num_threads=num_threads,
+            ),
+            max_num_sentences=1,
+        )
+        super().__init__(cfg, default_sid, speed)
+
+
+class SherpaMatchaTTS(_SherpaTTS):
+    """Chinese single-speaker Matcha-Baker with the 22.05 kHz Vocos vocoder."""
+
+    MODEL_FILES = ("model-steps-3.onnx", "vocos-22khz-univ.onnx", "lexicon.txt", "tokens.txt")
+
+    def __init__(self, model_dir, num_threads: int = 4, speed: float = 1.0):
+        acoustic_model, vocoder, lexicon, tokens = (
+            os.path.join(model_dir, name) for name in self.MODEL_FILES
+        )
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                matcha=sherpa_onnx.OfflineTtsMatchaModelConfig(
+                    acoustic_model=acoustic_model, vocoder=vocoder, lexicon=lexicon, tokens=tokens,
+                ),
+                provider="cpu",
+                num_threads=num_threads,
+            ),
+            max_num_sentences=1,
+        )
+        super().__init__(cfg, default_sid=0, speed=speed)
 
 
 class SoundDevicePlayer(Player):
@@ -207,16 +223,17 @@ class SoundDevicePlayer(Player):
             if kind == "chunk":
                 if self._flush_event.is_set():
                     continue
+                with self._state_lock:
+                    self._current_sentence = (sid, stext)
                 blocksize = max(1, int(self.sample_rate * 0.02))
                 for start in range(0, len(payload), blocksize):
                     if self._flush_event.is_set() or self._stop_event.is_set():
                         break
                     block = payload[start : start + blocksize]
                     with self._state_lock:
-                        self._current_sentence = (sid, stext)
                         gain_start = self._gain
                         gain_end = self._target_gain
-                        ramp = max(1, self._gain_ramp_samples)
+                        ramp = self._gain_ramp_samples
                         self._gain = gain_start + (gain_end - gain_start) * min(len(block) / ramp, 1.0)
                     if abs(gain_end - gain_start) > 1e-6:
                         positions = np.arange(1, len(block) + 1, dtype=np.float32)

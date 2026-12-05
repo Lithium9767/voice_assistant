@@ -1,4 +1,4 @@
-"""成员 1：基于 sherpa-onnx 的真实 Silero VAD、Zipformer 流式中文 ASR 与麦克风/WAV 采集源。"""
+"""成员 1：基于 sherpa-onnx 的真实 Silero VAD（支持连续概率）、多模型流式中文 ASR 与麦克风/WAV 采集源。"""
 
 from __future__ import annotations
 
@@ -22,6 +22,18 @@ def _find_one(pattern: str) -> str:
     return hits[0]
 
 
+def _find_onnx(model_dir: str, prefix: str, prefer_int8: bool = True) -> str:
+    """Resolve an ONNX model file in model_dir, supporting both int8 and fp32 variants."""
+    all_hits = sorted(glob.glob(os.path.join(model_dir, f"{prefix}*.onnx")))
+    if not all_hits:
+        raise FileNotFoundError(f"No {prefix}*.onnx found in {model_dir}")
+    int8_hits = [p for p in all_hits if "int8" in os.path.basename(p).lower()]
+    fp32_hits = [p for p in all_hits if "int8" not in os.path.basename(p).lower()]
+    if prefer_int8:
+        return int8_hits[0] if int8_hits else all_hits[0]
+    return fp32_hits[0] if fp32_hits else all_hits[0]
+
+
 def _resample_to_16k_int16(samples: np.ndarray, orig_sr: int) -> np.ndarray:
     if samples.ndim > 1:
         samples = samples[:, 0]
@@ -40,21 +52,110 @@ def _resample_to_16k_int16(samples: np.ndarray, orig_sr: int) -> np.ndarray:
 
 
 class SileroVAD(VAD):
-    """基于 sherpa-onnx 的轻量 Silero VAD（1 线程，Pi 4 实测 RTF=0.042）。"""
+    """基于 Silero VAD 的轻量人声检测（1 线程，Pi 4 实测 RTF ≈ 0.041）。
+
+    阶段二改进：
+    - 默认 `continuous_prob=True`：直接通过 ONNX Runtime 读取 Silero v4/v5 的真实连续概率 [0.0, 1.0]，
+      消除 sherpa_onnx.VoiceActivityDetector 二值输出（0.05/0.95）和 250 ms 尾挂延迟，
+      使 config.yaml 中的 `vad_threshold` 真正平滑可控，且 single 模式附和语恢复更快。
+    - 若 ONNX 签名未知或显式传入 `continuous_prob=False`，自动回退至 sherpa-onnx 原生封装。
+    """
 
     WINDOW_SAMPLES = 512  # 32ms @ 16kHz (Silero VAD 原生窗口)
+    CONTEXT_SAMPLES = 64  # Silero v5 上下文采样点
 
-    def __init__(self, model_path: str, threshold: float = 0.5, num_threads: int = 1):
-        cfg = sherpa_onnx.VadModelConfig()
-        cfg.silero_vad.model = model_path
-        cfg.silero_vad.threshold = threshold
-        cfg.silero_vad.min_silence_duration = 0.25
-        cfg.silero_vad.min_speech_duration = 0.08
-        cfg.sample_rate = SAMPLE_RATE
-        cfg.num_threads = num_threads
-        self._vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=10)
+    def __init__(
+        self,
+        model_path: str,
+        threshold: float = 0.5,
+        num_threads: int = 1,
+        *,
+        min_silence_duration: float = 0.25,
+        min_speech_duration: float = 0.08,
+        continuous_prob: bool = True,
+    ):
+        self.model_path = os.path.expanduser(model_path)
+        self.threshold = float(threshold)
+        self.num_threads = int(num_threads)
         self._buf = np.zeros(0, dtype=np.float32)
         self._last_prob = 0.0
+
+        self._ort_sess = None
+        self._ort_version = ""
+        self._vad = None
+
+        if continuous_prob:
+            self._try_init_ort(self.model_path, self.num_threads)
+
+        if self._ort_sess is None:
+            cfg = sherpa_onnx.VadModelConfig()
+            cfg.silero_vad.model = self.model_path
+            cfg.silero_vad.threshold = self.threshold
+            cfg.silero_vad.min_silence_duration = min_silence_duration
+            cfg.silero_vad.min_speech_duration = min_speech_duration
+            cfg.sample_rate = SAMPLE_RATE
+            cfg.num_threads = self.num_threads
+            self._vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=10)
+
+        self.reset()
+
+    def _try_init_ort(self, model_path: str, num_threads: int) -> None:
+        try:
+            import onnxruntime as ort
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = num_threads
+            opts.inter_op_num_threads = 1
+            opts.log_severity_level = 3
+            sess = ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+            in_names = [inp.name for inp in sess.get_inputs()]
+            if "x" in in_names and "h" in in_names and "c" in in_names:
+                self._ort_sess = sess
+                self._ort_version = "v4-sherpa"
+            elif "state" in in_names and "input" in in_names:
+                self._ort_sess = sess
+                self._ort_version = "v5"
+            elif "h" in in_names and "c" in in_names and "input" in in_names:
+                self._ort_sess = sess
+                self._ort_version = "v4"
+        except Exception:
+            self._ort_sess = None
+            self._ort_version = ""
+
+    def _ort_step(self, chunk: np.ndarray) -> float:
+        assert self._ort_sess is not None
+        if self._ort_version == "v4-sherpa":
+            x = chunk[None, :].astype(np.float32)
+            out, h, c = self._ort_sess.run(
+                None,
+                {"x": x, "h": self._ort_h, "c": self._ort_c},
+            )
+            self._ort_h = h
+            self._ort_c = c
+            return float(np.asarray(out).reshape(-1)[0])
+        sr_arr = np.array(SAMPLE_RATE, dtype=np.int64)
+        if self._ort_version == "v5":
+            x = np.concatenate([self._ort_context, chunk])[None, :].astype(np.float32)
+            out, state = self._ort_sess.run(
+                None,
+                {"input": x, "state": self._ort_state, "sr": sr_arr},
+            )
+            self._ort_state = state
+            self._ort_context = chunk[-self.CONTEXT_SAMPLES :].copy()
+            return float(np.asarray(out).reshape(-1)[0])
+        # Official Silero v4
+        x = chunk[None, :].astype(np.float32)
+        out, h, c = self._ort_sess.run(
+            None,
+            {"input": x, "h": self._ort_h, "c": self._ort_c, "sr": sr_arr},
+        )
+        self._ort_h = h
+        self._ort_c = c
+        return float(np.asarray(out).reshape(-1)[0])
+
+    @property
+    def backend(self) -> str:
+        return f"onnxruntime-{self._ort_version}" if self._ort_sess is not None else "sherpa-onnx"
 
     def is_speech(self, frame: np.ndarray) -> float:
         f32 = frame.astype(np.float32) / 32768.0
@@ -62,21 +163,33 @@ class SileroVAD(VAD):
         while len(self._buf) >= self.WINDOW_SAMPLES:
             chunk = self._buf[: self.WINDOW_SAMPLES]
             self._buf = self._buf[self.WINDOW_SAMPLES :]
-            self._vad.accept_waveform(chunk)
-            self._last_prob = 0.95 if self._vad.is_speech_detected() else 0.05
-            # 及时清空已完成片段，避免长时间运行累积内存
-            while not self._vad.empty():
-                self._vad.pop()
+            if self._ort_sess is not None:
+                self._last_prob = self._ort_step(chunk)
+            else:
+                assert self._vad is not None
+                self._vad.accept_waveform(chunk)
+                self._last_prob = 0.95 if self._vad.is_speech_detected() else 0.05
+                # 及时清空已完成片段，避免长时间运行累积内存
+                while not self._vad.empty():
+                    self._vad.pop()
         return self._last_prob
 
     def reset(self) -> None:
         self._buf = np.zeros(0, dtype=np.float32)
         self._last_prob = 0.0
-        self._vad.reset()
+        if self._ort_sess is not None:
+            if self._ort_version == "v5":
+                self._ort_state = np.zeros((2, 1, 128), dtype=np.float32)
+                self._ort_context = np.zeros(self.CONTEXT_SAMPLES, dtype=np.float32)
+            else:
+                self._ort_h = np.zeros((2, 1, 64), dtype=np.float32)
+                self._ort_c = np.zeros((2, 1, 64), dtype=np.float32)
+        elif self._vad is not None:
+            self._vad.reset()
 
 
 class SherpaStreamingASR(ASR):
-    """基于 sherpa-onnx Zipformer-zh-14M (int8) 的真实流式中文 ASR（Pi 4 实测 2 线程 RTF=0.141）。"""
+    """基于 sherpa-onnx 的多模型流式中文 ASR（支持 Zipformer int8/fp32、Paraformer 与热词增强）。"""
 
     def __init__(
         self,
@@ -85,53 +198,117 @@ class SherpaStreamingASR(ASR):
         rule1_min_trailing_silence: float = 1.4,
         rule2_min_trailing_silence: float = 0.7,
         rule3_min_utterance_length: float = 15.0,
+        *,
+        use_int8: bool = True,
+        model_type: str = "auto",
+        decoding_method: str = "greedy_search",
+        hotwords_file: str = "",
+        hotwords_score: float = 1.5,
+        tail_padding_sec: float = 0.25,
     ):
-        encoder = _find_one(os.path.join(model_dir, "encoder*int8*.onnx"))
-        decoder = _find_one(os.path.join(model_dir, "decoder*.onnx"))
-        joiner = _find_one(os.path.join(model_dir, "joiner*int8*.onnx"))
-        tokens = _find_one(os.path.join(model_dir, "tokens.txt"))
+        self.model_dir = os.path.expanduser(model_dir)
+        self.num_threads = int(num_threads)
+        self.use_int8 = bool(use_int8)
+        self.tail_padding_sec = float(tail_padding_sec)
 
-        self._rec = sherpa_onnx.OnlineRecognizer.from_transducer(
-            tokens=tokens,
-            encoder=encoder,
-            decoder=decoder,
-            joiner=joiner,
-            num_threads=num_threads,
-            sample_rate=SAMPLE_RATE,
-            feature_dim=80,
-            enable_endpoint_detection=True,
-            rule1_min_trailing_silence=rule1_min_trailing_silence,
-            rule2_min_trailing_silence=rule2_min_trailing_silence,
-            rule3_min_utterance_length=rule3_min_utterance_length,
-            decoding_method="greedy_search",
-            provider="cpu",
-        )
-        self._stream = self._rec.create_stream()
+        tokens = _find_one(os.path.join(self.model_dir, "tokens.txt"))
+        encoder = _find_onnx(self.model_dir, "encoder", prefer_int8=use_int8)
+        # Official sherpa-onnx recipe: keep decoder in FP32 when available (int8 decoder
+        # in 2023 bilingual Zipformer models causes severe token-repetition stuttering).
+        decoder = _find_onnx(self.model_dir, "decoder", prefer_int8=False)
+
+        joiner_hits = sorted(glob.glob(os.path.join(self.model_dir, "joiner*.onnx")))
+        resolved_type = model_type
+        if resolved_type == "auto":
+            resolved_type = "transducer" if joiner_hits else "paraformer"
+        self.model_type = resolved_type
+
+        if resolved_type == "paraformer":
+            self.loaded_model_files = [encoder, decoder, tokens]
+            self._rec = sherpa_onnx.OnlineRecognizer.from_paraformer(
+                tokens=tokens,
+                encoder=encoder,
+                decoder=decoder,
+                num_threads=self.num_threads,
+                sample_rate=SAMPLE_RATE,
+                feature_dim=80,
+                enable_endpoint_detection=True,
+                rule1_min_trailing_silence=rule1_min_trailing_silence,
+                rule2_min_trailing_silence=rule2_min_trailing_silence,
+                rule3_min_utterance_length=rule3_min_utterance_length,
+                decoding_method="greedy_search",
+                provider="cpu",
+            )
+        else:
+            joiner = _find_onnx(self.model_dir, "joiner", prefer_int8=use_int8)
+            self.loaded_model_files = [encoder, decoder, joiner, tokens]
+            use_hotwords = bool(hotwords_file and os.path.isfile(os.path.expanduser(hotwords_file)))
+            dec_method = "modified_beam_search" if use_hotwords else decoding_method
+            kwargs = dict(
+                tokens=tokens,
+                encoder=encoder,
+                decoder=decoder,
+                joiner=joiner,
+                num_threads=self.num_threads,
+                sample_rate=SAMPLE_RATE,
+                feature_dim=80,
+                enable_endpoint_detection=True,
+                rule1_min_trailing_silence=rule1_min_trailing_silence,
+                rule2_min_trailing_silence=rule2_min_trailing_silence,
+                rule3_min_utterance_length=rule3_min_utterance_length,
+                decoding_method=dec_method,
+                provider="cpu",
+            )
+            if use_hotwords:
+                kwargs["hotwords_file"] = os.path.expanduser(hotwords_file)
+                kwargs["hotwords_score"] = float(hotwords_score)
+            self._rec = sherpa_onnx.OnlineRecognizer.from_transducer(**kwargs)
+
+        self.reset()
+
+    def model_size_mb(self) -> float:
+        """返回当前实际加载的模型文件总大小（MB），不混入同目录未加载的 fp32 副本。"""
+        total = sum(os.path.getsize(p) for p in self.loaded_model_files if os.path.isfile(p))
+        return total / (1024.0 * 1024.0)
 
     def feed(self, frame: np.ndarray) -> None:
+        # Beam search can decode digital silence as “不”. Start the stream on
+        # the first nonzero sample; subsequent quiet frames still drive endpointing.
+        if not self._has_input_signal:
+            if not np.any(frame):
+                return
+            self._has_input_signal = True
         f32 = frame.astype(np.float32) / 32768.0
         self._stream.accept_waveform(SAMPLE_RATE, f32)
         while self._rec.is_ready(self._stream):
             self._rec.decode_stream(self._stream)
 
     def partial(self) -> str:
+        if not self._has_input_signal:
+            return ""
         return self._rec.get_result(self._stream).strip()
 
     def endpoint(self) -> bool:
-        if self._rec.is_endpoint(self._stream):
+        if self._has_input_signal and self._rec.is_endpoint(self._stream):
             return len(self.partial()) > 0
         return False
 
     def final(self) -> str:
+        if not self._has_input_signal:
+            return ""
         # 补少量尾静音，把流式编码器尾部残留字符吐干净
-        tail = np.zeros(int(0.25 * SAMPLE_RATE), dtype=np.float32)
-        self._stream.accept_waveform(SAMPLE_RATE, tail)
-        while self._rec.is_ready(self._stream):
-            self._rec.decode_stream(self._stream)
+        if self.tail_padding_sec > 0:
+            tail = np.zeros(int(self.tail_padding_sec * SAMPLE_RATE), dtype=np.float32)
+            self._stream.accept_waveform(SAMPLE_RATE, tail)
+            while self._rec.is_ready(self._stream):
+                self._rec.decode_stream(self._stream)
         return self._rec.get_result(self._stream).strip()
 
     def reset(self) -> None:
-        self._rec.reset(self._stream)
+        # Ducking and barge-in also reset mid-utterance, before an ASR endpoint.
+        # Discard queued audio/features; keep the expensive recognizer loaded.
+        self._stream = self._rec.create_stream()
+        self._has_input_signal = False
 
 
 class TimelineWavMic(AudioSource):
@@ -213,6 +390,14 @@ class SoundDeviceMic(AudioSource):
             callback=_cb,
         )
         self._stream.start()
+
+    def discard_pending(self) -> None:
+        """Drop capture frames queued before the live assistant starts listening."""
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                return
 
     def read(self) -> Optional[np.ndarray]:
         if self._closed:

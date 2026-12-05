@@ -1,0 +1,10 @@
+[Unit]
+Description=ReSpeaker six-microphone LED ring
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.config/voice_assistant/respeaker-ring.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

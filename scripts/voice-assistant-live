@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+if command -v amixer >/dev/null 2>&1; then
+    for ch in 1 2 3 4 5 6; do
+        amixer -c seeed8micvoicec sset "ADC${ch} PGA gain" 24 >/dev/null 2>&1 || true
+    done
+fi
+systemctl --user start voice-assistant-aec.service
+if ! pw-link -o | grep -q '^voice_assistant_aec:' || ! pw-link -i | grep -q '^voice_assistant_speaker:'; then
+    systemctl --user restart voice-assistant-aec.service
+fi
+if command -v wpctl >/dev/null 2>&1; then
+    SPK_ID=$(wpctl status | grep -oE '[0-9]+\. voice_assistant_speaker' | head -n1 | cut -d. -f1 || true)
+    if [ -n "${SPK_ID:-}" ]; then
+        wpctl set-volume "$SPK_ID" 0.60 >/dev/null 2>&1 || true
+    fi
+fi
+exec pi64 env PULSE_SOURCE=voice_assistant_aec PULSE_SINK=voice_assistant_speaker bash -c 'cd /home/pi/voice_assistant && exec python3 run_pi_offline.py --mode live "$@"' voice-assistant-live "$@"

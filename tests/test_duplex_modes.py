@@ -179,7 +179,7 @@ class TestPhase2DuplexModes(unittest.TestCase):
         cfg = load_config()
         self.assertEqual(cfg.duplex_options["mode"], "single")
         self.assertAlmostEqual(cfg.duplex_options["ducking_gain"], 0.3)
-        self.assertEqual(cfg.duplex_options["backchannel_max_ms"], 700)
+        self.assertEqual(cfg.duplex_options["backchannel_max_ms"], 850)
 
     def test_single_mode_backchannel_ducks_and_recovers_without_flush(self):
         sil = np.zeros(FRAME_SAMPLES, dtype=np.int16)

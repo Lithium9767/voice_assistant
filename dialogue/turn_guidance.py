@@ -26,6 +26,41 @@ TOPIC_BREAK = re.compile(
 )
 REFERS_BACK = re.compile(r"刚才|上面|上次|上一|前面|之前|那(?:个|条|句|项|份|种)|它们?|照旧|不变|原来|其[余他]|第.{1,3}[种项个条]|再来一个")
 
+_SWITCH = re.compile(
+    r"^(?:(?:好[的啦]?|嗯|等等|打住|停一下)[，,。！!\s]+)?"
+    r"(?P<cue>(?:我们|咱们|我)?(?:现在|再|另外|单独)?(?:来|想)?"
+    r"(?:换|问|说|聊)(?:一?个|一?件|另一个|另外一件|下)(?:完全)?(?:无关的?|新的?|别的?|别的问题|不同的?)?"
+    r"(?:话题|问题|事儿?|事情)|(?:我)?(?:另问|另外问)(?:一[句件个]|一下)?(?:事|问题)?|"
+    r"(?:先)?(?:不(?:说|聊|谈)|别(?:说|聊|谈)|跳过|忘掉)(?:刚才|刚刚|上面|之前|原来|这[个件]|那[个件])[^，,。！？!?：:；;\n]{0,15}|"
+    r"[^，,。！？!?：:；;\n]{1,18}?(?:先不(?:说|聊|谈)(?:了)?|先不管(?:了)?|先暂停|先放(?:在)?一边|到此为止))"
+    r"[，,。！!：:；;\s]+(?P<request>.+)$"
+)
+_FOLLOWUP = re.compile(
+    r"前文|上文|原先|接着|刚刚|你(?:说|提|列|选|推荐|刚|前面)|前者|后者|同样|同一|那[里儿边天两张位家几本段些款]|"
+    r"这[两几些项条段]|刚定|照着|照上|按原|改成|换成|上一个|上边|以上|继续|沿用|那个|同名|"
+    r"还(?:记得|剩|缺)|还[是用按]|原定|其中|照刚|[他她](?:的|们)|(?:第一|第二|最后)(?:班|位|名|件|家)|"
+    r"再(?:写|算|说|念)(?:一遍|一次)|重复一遍|那[一二三四五六七八九十]|老地方|同一个|该选谁|原价|"
+    r"^(?:请问|告诉我|帮我算算)?(?:总共|一共|合计|加起来|究竟|到底)?(?:花了多少|多少钱|几点出发|哪个合适|谁负责|地址在哪)"
+)
+_STANDING = re.compile(
+    r"(?:接下来|从现在起|之后|以后|后面|这次对话|整个对话|每次|无论|不管).{0,18}"
+    r"(?:一律|始终|一直|都(?:要|得|用|叫|按|只)|只(?:能|用)|请用|回答.{0,5}用)|记住我的偏好"
+)
+
+_FACT_QUERY = re.compile(
+    r"^(?:请(?:问|你)?|麻烦你?|(?:你)?(?:能不能|能否|可以|能))?(?:帮我|给我)?(?:简单|简要)?"
+    r"(?:(?:介绍(?:一下|下)?|解释(?:一下|下)?|说(?:一下|下|说)|讲(?:一下|下|讲)|对比(?:一下|下)?|什么是)(?P<intro>.+?)"
+    r"|(?P<topic>.+?)(?:是什么|在哪里|在哪儿|在哪个城市|有什么区别|的区别))(?:呢|吗)?[。？?！!]?$"
+)
+_BARE_TOPIC_SWITCH = re.compile(
+    r"^(?:(?:好的?|嗯|行|停一下|等一下)[，,。！!\s]*)?(?:我们|咱们|我)?(?:想|来|可以)?换(?:一?个|下)话题(?:吧)?[。！!？?]?$"
+)
+_CONTEXT_SUBJECT = re.compile(
+    r"这|那|[我你他她它]|上[述文]|前[述者]|后者|刚才|所谓|该(?:校|项目|方案|公司|词)|"
+    r"^(?:学校|大学|项目|方案|活动|产品|会议|联系人|地址|地点|时间|日期|"
+    r"名字|名称|主题|结果|答案|原因|区别|意思)(?:的.*)?$"
+)
+
 
 def standalone_request(text: str) -> str | None:
     """Detach a new self-contained request only after an explicit topic change."""
@@ -35,6 +70,88 @@ def standalone_request(text: str) -> str | None:
         if len(request) >= 6 and not REFERS_BACK.search(request):
             return request
     return None
+
+
+def independent_question(history: Sequence[TurnMessage], text: str) -> str | None:
+    """Detach an explicit switch or a factual question naming a new subject."""
+    if not history:
+        return standalone_request(text)
+    request = standalone_request(text)
+    if request is None:
+        switch = _SWITCH.fullmatch(text.strip())
+        if switch:
+            request = switch["request"].strip()
+            # A second switch clause can follow the instruction to leave the old topic.
+            next_switch = _SWITCH.fullmatch(request)
+            if next_switch:
+                request = next_switch["request"].strip()
+            if len(request) < 6:
+                return None
+        else:
+            request = text.strip()
+            if _BARE_TOPIC_SWITCH.fullmatch(request):
+                return request
+            fact = _FACT_QUERY.fullmatch(request)
+            if not fact:
+                return None
+            subject = (fact["intro"] or fact["topic"]).removesuffix("是什么").strip()
+            if (not re.fullmatch(r"[\w· ./+#-]{1,32}", subject)
+                    or _CONTEXT_SUBJECT.search(subject)
+                    or any(subject.casefold() in turn.content.casefold() for turn in history)):
+                return None
+    if REFERS_BACK.search(request) or _FOLLOWUP.search(request):
+        return None
+    if any(turn.role == "user" and _STANDING.search(turn.content) for turn in history):
+        return None
+    return request
+
+
+_INVENTORY = re.compile(
+    r"(?:(?P<meal>(?:我想|我要|我打算|想)(?:做|准备)(?:一[份顿道]|个)?(?:简单的?)?(?:早饭|午饭|晚饭|早餐|午餐|晚餐|家常菜))[，,。]\s*)?"
+    r"(?P<place>家里|冰箱里|手头|手边|厨房里|我|我家|食材)(?:现在|目前)?(?:只有|有|只剩下|剩下|是|[：:])"
+    r"(?P<items>[\u4e00-\u9fff、 ]{3,50})[。！!]?"
+)
+_EXCLUDE_INGREDIENTS = re.compile(
+    r"(?:我)?(?:不想用|不想放|不放|不用|不要放|别放|去掉)(?P<drop>[\u4e00-\u9fff、]{1,18})[，,。]\s*"
+    r"(?:还是|就)?(?:只用|用)?(?:剩下|其余|其他)的?(?:(?P<count>[一二两三四五六七八1-8])[种样]|食材|原料)?[，,。]?\s*"
+    r"(?:请)?(?:给(?:我)?(?:一个|个|一种|一份)?(?:简短|简单)?(?:的)?(?:做法|食谱)|"
+    r"(?:简短|简单)?(?:说说|说下|说一下)?怎么做)[。？?!！]?"
+)
+_COOKING_FOLLOWUP = re.compile(
+    r"(?:请)?(?:告诉我|说说|讲讲)?(?:做)?(?:这道菜|这碗面|这碗汤|这顿饭|这盘菜|它)?(?:的)?(?:步骤|做法|怎么做)[。？?!！]?"
+)
+
+
+def remaining_ingredient_request(history: Sequence[TurnMessage], text: str) -> str | None:
+    """Build a positive pantry list for an explicit omission; leave the recipe to the model."""
+    edit = _EXCLUDE_INGREDIENTS.fullmatch(text.strip())
+    if not edit or not 1 <= len(history) <= 4:
+        return None
+    users = [turn.content.strip() for turn in history if turn.role == "user"]
+    if not 1 <= len(users) <= 2 or (len(users) == 2 and not _COOKING_FOLLOWUP.fullmatch(users[1])):
+        return None
+    source = _INVENTORY.fullmatch(users[0])
+    if not source or re.search(r"不|没|或|还|可能|如果|另外|再买|少放|过敏|必须|限时|低盐|[的也要请只]", source["items"]):
+        return None
+    if (not source["meal"] and source["place"] not in ("食材", "冰箱里", "厨房里")
+            and not re.search(r"食谱|食材|这道菜|这碗[面汤]|这顿饭|这盘菜", "".join(users[1:]) + text)):
+        return None
+    items = [i.strip() for i in re.split(r"、|以及|和|与", source["items"])]
+    excluded = re.split(r"[、]|以及|和|与", edit["drop"])
+    if (not 2 <= len(items) <= 8 or len(set(items)) != len(items)
+            or not all(re.fullmatch(r"[\u4e00-\u9fff]{1,8}", item) for item in items)
+            or not set(excluded).issubset(items)):
+        return None
+    remaining = [item for item in items if item not in excluded]
+    count = edit["count"]
+    if not remaining or any(drop in item or item in drop for item in remaining for drop in excluded):
+        return None
+    if count and int(count.translate(str.maketrans("一二两三四五六七八", "122345678"))) != len(remaining):
+        return None
+    purpose = (source["meal"] + "。" if source["meal"] else "")
+    if len(users) == 2:
+        purpose += users[1].rstrip("。！？!?") + "。"
+    return purpose + "只用" + "、".join(remaining) + "。用一句话从动手讲到做好，热菜讲清怎么做熟。直接说步骤，省略开头和食材清单。"
 
 
 def evidence_request(history: Sequence[TurnMessage], text: str) -> str | None:

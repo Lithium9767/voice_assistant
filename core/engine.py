@@ -14,11 +14,14 @@
 from __future__ import annotations
 
 import queue
+import re
 import threading
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional
 
+from core import DEFAULT_BACKCHANNEL_MAX_MS
 from core.audio_ring import AudioRingBuffer
 from core.interfaces import (
     ASR,
@@ -37,6 +40,28 @@ from core.interfaces import (
 )
 from core.logger import EventLogger
 from core.sentence_splitter import StreamingSentenceSplitter
+
+
+# An undecoded sound needs only the existing 700 ms of trailing silence for ASR.
+MAX_EMPTY_TRANSCRIPT_SILENCE_MS = 700
+
+# Ambiguous strings such as “书没派” are corrected only when used as a topic.
+_ASR_NAMES = {"书没派": "树莓派", "难开大学": "南开大学", "很难开大学": "和南开大学"}
+_ASR_NAME_PATTERN = re.compile("|".join(map(re.escape, _ASR_NAMES)))
+_TOPIC_BEFORE = re.compile(r"(?:介绍一下|介绍|了解一下|说说|关于|对比一下|去参观)$")
+_TOPIC_AFTER = re.compile(r"(?:是什么|是哪|是不是|有什么|有哪些|在哪|怎么样|怎么用|如何|能做什么|的(?:用途|功能|校区|历史|地址))")
+
+
+def _correct_asr_names(text: str) -> str:
+    def correct(match: re.Match[str]) -> str:
+        before = text[:match.start()].rstrip()
+        after = text[match.end():].lstrip()
+        bare_name = not before and not after.strip("。！？.!?")
+        if bare_name or _TOPIC_BEFORE.search(before) or _TOPIC_AFTER.match(after):
+            return _ASR_NAMES[match.group()]
+        return match.group()
+
+    return _ASR_NAME_PATTERN.sub(correct, text)
 
 
 class State(str, Enum):
@@ -84,14 +109,20 @@ class VoiceAssistantEngine:
         backchannel_filter: BackchannelFilter | None = None,
         kws: WakeWordDetector | None = None,
         ducking_gain: float = 0.3,
-        backchannel_max_ms: int = 700,
+        backchannel_max_ms: int = DEFAULT_BACKCHANNEL_MAX_MS,
         idle_wakeup: bool = False,
+        qa_reply_stream: Callable[[str, float, float, Sequence[TurnMessage]], Iterator[str]] | None = None,
+        on_wakeup: Callable[[str], None] | None = None,
+        on_chat_thinking: Callable[[], None] | None = None,
     ):
         self.mic = mic
         self.vad = vad
         self.asr = asr
         self.router = router
         self.qa = qa
+        self.qa_reply_stream = qa_reply_stream
+        self.on_wakeup = on_wakeup
+        self.on_chat_thinking = on_chat_thinking
         self.dialogue = dialogue
         self.tts = tts
         self.player = player
@@ -182,6 +213,7 @@ class VoiceAssistantEngine:
             )
 
     def _start_turn(self, user_text: str) -> None:
+        user_text = _correct_asr_names(user_text)
         with self._lock:
             self._turn_id += 1
             turn = _Turn(self._turn_id)
@@ -216,24 +248,33 @@ class VoiceAssistantEngine:
                 turn.sentences.put((self._next_sentence_id, sentence))
 
         try:
+            accepted_answer = None
             route = self.router.route(user_text)
             self.logger.event("route_done", turn_id=turn.number, route=route, text=user_text)
             if route == "qa" and not turn.cancelled.is_set():
                 answer, score, margin = self.qa.answer(user_text)
                 self.logger.event("qa_result", turn_id=turn.number, score=score, margin=margin)
                 if answer and score >= self.qa_score_threshold and margin >= self.qa_margin_threshold:
-                    if self.streaming:
+                    if self.qa_reply_stream is not None:
+                        accepted_answer = answer
+                    elif self.streaming:
                         for sentence in splitter.feed(answer) + splitter.flush():
                             emit_sentence(sentence)
+                        return
                     else:
                         emit_sentence(answer)
-                    return
+                        return
 
             chunks: list[str] = []
             with self._dialogue_lock:
                 if turn.cancelled.is_set():
                     return
-                stream = self.dialogue.stream(history_snapshot, user_text)
+                if accepted_answer is not None:
+                    stream = self.qa_reply_stream(accepted_answer, score, margin, history_snapshot)
+                else:
+                    if self.on_chat_thinking is not None:
+                        self.on_chat_thinking()
+                    stream = self.dialogue.stream(history_snapshot, user_text)
                 try:
                     for delta in stream:
                         if turn.cancelled.is_set():
@@ -302,20 +343,32 @@ class VoiceAssistantEngine:
                 )
             self._commit_assistant_history(turn, interrupted=False)
             self.asr.reset()
-            self.state = State.LISTENING
-            self.logger.event("state_change", turn_id=turn.number, state=State.LISTENING.value)
+            self.state = State.IDLE if self.mode == "multi" and self.idle_wakeup else State.LISTENING
+            self.logger.event("state_change", turn_id=turn.number, state=self.state.value)
 
     def _set_player_gain(self, gain: float) -> None:
         fn = getattr(self.player, "set_gain", None)
         if fn is not None:
             fn(gain)
 
-    def _trigger_barge_in(self, *, replay_preroll: bool = True, reason: str = "vad") -> None:
+    def _trigger_barge_in(
+        self,
+        *,
+        replay_preroll: bool = True,
+        reason: str = "vad",
+        sub_reason: str | None = None,
+        partial_text: str | None = None,
+        speech_ms: int | None = None,
+    ) -> None:
         with self._lock:
             turn = self._turn
             if turn is None or not self._is_active(turn) or self.state != State.SPEAKING:
                 return
-            self.logger.event("barge_in_triggered", turn_id=turn.number, reason=reason, mode=self.mode)
+            diagnostics = {"sub_reason": sub_reason, "partial_text": partial_text, "speech_ms": speech_ms}
+            self.logger.event(
+                "barge_in_triggered", turn_id=turn.number, reason=reason, mode=self.mode,
+                **{key: value for key, value in diagnostics.items() if value is not None},
+            )
             turn.cancelled.set()
             turn.sentences.put(None)
 
@@ -350,6 +403,7 @@ class VoiceAssistantEngine:
         ducking = False
         ducking_speech_ms = 0
         ducking_silence_frames = 0
+        empty_transcript_silence_ms = min(self.backchannel_max_ms, MAX_EMPTY_TRANSCRIPT_SILENCE_MS)
         self.logger.event(
             "engine_start",
             streaming=self.streaming,
@@ -379,6 +433,8 @@ class VoiceAssistantEngine:
                             with self._lock:
                                 self.state = State.LISTENING
                                 self.logger.event("state_change", turn_id=self._turn_id, state=State.LISTENING.value)
+                            if self.on_wakeup is not None:
+                                self.on_wakeup(kw)
 
                 elif cur_state == State.LISTENING:
                     vad_hits = 0
@@ -405,6 +461,8 @@ class VoiceAssistantEngine:
                             self.logger.event("kws_barge_in", turn_id=self._turn_id, keyword=kw)
                             self.kws.reset()
                             self._trigger_barge_in(replay_preroll=False, reason="kws")
+                            if self.on_wakeup is not None:
+                                self.on_wakeup(kw)
                         continue
 
                     # single 模式：支持两级软打断（Audio Ducking + 附和语拒绝）或经典即时 VAD 打断
@@ -420,14 +478,15 @@ class VoiceAssistantEngine:
                             if self.backchannel_filter is None:
                                 self._trigger_barge_in(replay_preroll=True, reason="vad")
                             else:
-                                # Stage 1: 平滑压低播报音量，不断流，0.8s 预滚喂 ASR 偷听验证
+                                # Stage 1: 平滑压低播报音量，不断流，仅预滚 0.3s 喂 ASR 偷听验证（避免灌入更早的满音量回声残音）
                                 ducking = True
                                 ducking_speech_ms = self.trigger_frames * FRAME_MS
                                 ducking_silence_frames = 0
                                 self._set_player_gain(self.ducking_gain)
                                 self.backchannel_filter.reset()
                                 self.asr.reset()
-                                for pf in self.ring.preroll(self.preroll_sec):
+                                ducking_preroll_sec = min(self.preroll_sec, 0.3)
+                                for pf in self.ring.preroll(ducking_preroll_sec):
                                     self.asr.feed(pf)
                                 self.logger.event(
                                     "ducking_start",
@@ -445,16 +504,30 @@ class VoiceAssistantEngine:
 
                         partial_text = self.asr.partial()
                         decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
-                        if decision == "barge_in" or ducking_speech_ms >= self.backchannel_max_ms:
+                        # A short VAD hit can finish before the streaming ASR emits a token.
+                        # Flush its tail once, then release ducking if it still has no words.
+                        release_unknown = (decision == "undecided"
+                                           and ducking_silence_frames * FRAME_MS >= empty_transcript_silence_ms)
+                        if release_unknown:
+                            partial_text = self.asr.final()
+                            decision = self.backchannel_filter.classify(partial_text, float(ducking_speech_ms))
+                        reached_timeout = ducking_speech_ms >= self.backchannel_max_ms
+                        if decision == "barge_in" or reached_timeout:
                             ducking = False
-                            self._trigger_barge_in(replay_preroll=False, reason="semantic_barge_in")
-                        elif decision == "backchannel" and (ducking_silence_frames >= 4 or self.asr.endpoint()):
-                            # 确认仅为附和语：平滑恢复 100% 音量，零卡顿继续原播报
+                            self._trigger_barge_in(
+                                replay_preroll=False,
+                                reason="semantic_barge_in",
+                                sub_reason="max_ms_timeout" if reached_timeout else "non_backchannel",
+                                partial_text=partial_text,
+                                speech_ms=ducking_speech_ms,
+                            )
+                        elif release_unknown or (decision == "backchannel" and
+                                                 (ducking_silence_frames >= 4 or self.asr.endpoint())):
                             ducking = False
                             self._set_player_gain(1.0)
                             self.asr.reset()
                             self.logger.event(
-                                "backchannel_ignored",
+                                "backchannel_ignored" if decision == "backchannel" else "ducking_no_transcript",
                                 turn_id=self._turn_id,
                                 text=partial_text,
                                 speech_ms=ducking_speech_ms,

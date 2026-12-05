@@ -52,7 +52,9 @@ pi64 python3 -u run_pi_offline.py --mode live
 
 运行入口默认读取仓库根目录的 `config.yaml`，也可以用 `--config` 指定文件。入口使用 `PyYAML`
 读取插话检测、分句、QA 直接回答阈值及日志目录等参数。意图路由的开发集参数位于
-`qa/data/router_params.json`。默认加载 D2 题库和 BM25，本地流式播报使用 VITS。
+`qa/data/router_params.json`。单人模式用 BM25，多人模式（`--config config.multi.yaml`）用 BGE。两种模式都直接播报通过检索阈值的 FAQ 答案。
+仓库自带的两份配置均使用 `pi64` 内的 `/opt/venv/bin/llama-server`，加载 Qwen2.5-0.5B 后预热系统提示词。默认用 3 个推理线程、512 个上下文 token、最多生成 48 个 token。已有 `llama-cpp-python` 环境也可将 `dialogue.backend` 设为 `llama_cpp`。
+实时模式优先用 Matcha-Baker 女声，缺少该模型时使用 VITS；两种合成都用 2 个线程。
 表中的树莓派延迟是既有实验记录，首次出声相关打点计至音频入队。
 
 ### 3. 团队 Git 分支协作规范

@@ -18,7 +18,7 @@ from core.interfaces import Dialogue, TurnMessage
 from .explicit_reply import explicit_reply
 from .grounded_answer import grounded_messages, ready_to_speak, verified_stream
 from .spoken_output import INTERRUPTED_MARKERS, _spoken_chunks
-from .turn_guidance import standalone_request
+from .turn_guidance import independent_question, standalone_request
 
 SYSTEM_PROMPT = (
     "你是中文口语助手，直接回答用户最后一次发言。参考对话里的具体资料，"
@@ -26,24 +26,32 @@ SYSTEM_PROMPT = (
     "如果满足条件的答案不止一个，就按用户的要求给全。确实缺少关键事实时，问清具体缺什么。"
     "有足够资料就直接作答，遵守用户要求的措辞，只说一两句可以朗读的最终回复。"
 )
+LIVE_SYSTEM_PROMPT = "用一两句口语回答，不分点，以最新确认信息为准，缺资料先问。"
 
 
-def _messages(history: Sequence[TurnMessage], text: str, *, prompt_budget: int) -> list[dict[str, str]]:
+def _messages(history: Sequence[TurnMessage], text: str, *, prompt_budget: int,
+              live: bool = False) -> list[dict[str, str]]:
+    system_prompt = LIVE_SYSTEM_PROMPT if live else SYSTEM_PROMPT
+    if live:
+        # Count user turns, since an interrupted turn need not have an assistant reply.
+        user_positions = [i for i, turn in enumerate(history) if turn.role == "user"]
+        recent = user_positions[-2:]
+        history = history[recent[0]:] if recent else ()
     # Keep short exchanges beyond the last three when the context has room.
     # Character counts are a cheap estimate; the server applies its tokenizer
     # and _generate retries by whole turns on an actual context overflow.
-    remaining = prompt_budget - len(SYSTEM_PROMPT) - len(text) - 32
+    remaining = prompt_budget - len(system_prompt) - len(text) - 32
     start = len(history)
     while start:
         cost = len(history[start - 1].content) + 16
-        if cost > remaining and len(history) - start >= 6:
+        if cost > remaining and (live or len(history) - start >= 6):
             break
         remaining -= cost
         start -= 1
     while 0 < start < len(history) and history[start].role == "assistant":
         start += 1
 
-    result = [{"role": "system", "content": SYSTEM_PROMPT}]
+    result = [{"role": "system", "content": system_prompt}]
     interrupted = False
     for turn in [*history[start:], TurnMessage("user", text)]:
         content = turn.content
@@ -66,15 +74,18 @@ class _ContextExceeded(Exception):
 class NativeDialogue(Dialogue):
     """One active conversation turn using a locally owned server."""
 
-    def __init__(self, port: int, api_key: str, max_tokens: int, *, n_ctx: int = 2048):
+    def __init__(self, port: int, api_key: str, max_tokens: int, *,
+                 n_ctx: int = 2048, live_profile: bool = False):
         self._port = port
         self._headers = {"Content-Type": "application/json", "Authorization": "Bearer " + api_key}
         self._max_tokens = max_tokens
         self._prompt_budget = n_ctx - max_tokens
+        self._live_profile = live_profile
         self._lock = threading.Lock()
         self._active = threading.Event()
         self._socket = None
         self._closed = False
+        self.server_pid: int | None = None
 
     def _replace_turn(self, *, start=False, close=False):
         with self._lock:
@@ -104,13 +115,14 @@ class NativeDialogue(Dialogue):
 
     def stream(self, history: Sequence[TurnMessage], text: str) -> Iterator[str]:
         stop = self._replace_turn(start=True)
-        fresh = standalone_request(text)
+        fresh = independent_question(history, text) if self._live_profile else standalone_request(text)
         if fresh is not None:
             history, text = (), fresh
         exact = explicit_reply(history, text)
         if exact is not None:
             return (part for part in (exact,) if not stop.is_set())
-        return self._generate(_messages(history, text, prompt_budget=self._prompt_budget), stop)
+        messages = _messages(history, text, prompt_budget=self._prompt_budget, live=self._live_profile)
+        return self._generate(messages, stop)
 
     def stream_grounded(self, history: Sequence[TurnMessage], text: str, reference: str) -> Iterator[str]:
         if not reference.strip():
@@ -142,14 +154,38 @@ class NativeDialogue(Dialogue):
                     first += 1
                 messages = [messages[0], *messages[first:]]
 
-    def _deltas(self, messages, stop):
-        data = json.dumps({
-            "messages": messages, "stream": True, "max_tokens": self._max_tokens,
-            "temperature": 0, "seed": 4453, "stop": list(INTERRUPTED_MARKERS),
+    def raw_completion(self, messages, *, cache_prompt, seed, max_tokens=None, stats=None):
+        """Stream actual content events for a fixed chat prompt, bypassing task rules."""
+        stop = self._replace_turn(start=True)
+        return self._deltas(messages, stop, cache_prompt=cache_prompt, seed=seed,
+                            max_tokens=max_tokens, stats=stats)
+
+    def warm_prefix(self, *, timeout: float) -> None:
+        """Populate slot zero with the same chat template and system message as a real turn."""
+        if timeout <= 0:
+            raise TimeoutError("本地模型前缀预热超时。")
+        messages = _messages((), "好", prompt_budget=self._prompt_budget, live=self._live_profile)
+        stop = self._replace_turn(start=True)
+        with closing(self._deltas(messages, stop, cache_prompt=True, max_tokens=1, timeout=timeout)) as deltas:
+            for _ in deltas:
+                pass
+
+    def _deltas(self, messages, stop, *, max_tokens=None, cache_prompt=None,
+                seed=4453, stats=None, timeout=180):
+        payload = {
+            "messages": messages, "stream": True, "max_tokens": self._max_tokens if max_tokens is None else max_tokens,
+            "temperature": 0, "seed": seed, "stop": list(INTERRUPTED_MARKERS),
             "chat_template_kwargs": {"enable_thinking": False},
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        if cache_prompt is None and self._live_profile:
+            cache_prompt = True
+        if cache_prompt is not None:
+            payload.update(cache_prompt=cache_prompt, id_slot=0)
+        if stats is not None:
+            payload["stream_options"] = {"include_usage": True}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         # HTTPConnection talks directly to the loopback socket, even under an HTTP proxy.
-        connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=180)
+        connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=timeout)
         sock = None
         try:
             if stop.is_set():
@@ -180,7 +216,13 @@ class NativeDialogue(Dialogue):
                     packet = json.loads(value)
                     if packet.get("error"):
                         raise RuntimeError("本地生成中断：" + str(packet["error"])[:500])
+                    if stats is not None:
+                        for key in ("usage", "timings", "system_fingerprint"):
+                            if packet.get(key) is not None:
+                                stats[key] = packet[key]
                     for choice in packet.get("choices", []):
+                        if stats is not None and choice.get("finish_reason") is not None:
+                            stats["finish_reason"] = choice["finish_reason"]
                         text = choice.get("delta", {}).get("content")
                         if text:
                             yield text
@@ -217,14 +259,20 @@ def _wait_for_model(process, port, headers, alias, deadline):
 
 
 @contextmanager
-def open_native_dialogue(model_path, *, executable, n_threads=4, n_ctx=2048, max_tokens=96, startup_timeout=180):
+def open_native_dialogue(model_path, *, executable, n_threads=4, n_threads_batch=None,
+                         n_ctx=2048, max_tokens=96, startup_timeout=180, batch_size=None,
+                         live_profile=False):
     """Start and own a local llama.cpp b12651-compatible server until the context exits."""
     model = Path(model_path).resolve(strict=True)
     binary = Path(executable).resolve(strict=True)
     if not binary.is_file() or not model.is_file():
         raise ValueError("请提供 GGUF 和 llama-server 可执行文件的路径。")
-    if n_threads < 1 or max_tokens < 1 or n_ctx <= max_tokens + 64 or startup_timeout <= 0:
+    if n_threads_batch is None:
+        n_threads_batch = n_threads
+    if min(n_threads, n_threads_batch, max_tokens) < 1 or n_ctx <= max_tokens + 64 or startup_timeout <= 0:
         raise ValueError("推理线程、加载超时和生成长度应为正数，上下文应能容纳输入及输出。")
+    if batch_size is not None and batch_size < 1:
+        raise ValueError("batch_size must be positive")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -237,14 +285,22 @@ def open_native_dialogue(model_path, *, executable, n_threads=4, n_ctx=2048, max
             str(binary), "-m", str(model), "--offline", "--no-webui",
             "--host", "127.0.0.1", "--port", str(port), "--api-key-file", str(key_file),
             "--alias", alias, "--parallel", "1", "-ngl", "0", "--ctx-size", str(n_ctx),
-            "--threads", str(n_threads), "--threads-batch", str(n_threads), "--jinja",
+            "--threads", str(n_threads), "--threads-batch", str(n_threads_batch), "--jinja",
             "--reasoning", "off", "--reasoning-format", "deepseek", "--reasoning-budget", "0",
         ]
+        if batch_size is not None:
+            args.extend(["--batch-size", str(batch_size)])
+        if live_profile:
+            args.append("--cache-prompt")
         process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        service = NativeDialogue(port, key, max_tokens, n_ctx=n_ctx)
+        service = NativeDialogue(port, key, max_tokens, n_ctx=n_ctx, live_profile=live_profile)
+        service.server_pid = process.pid
         try:
-            _wait_for_model(process, port, service._headers, alias, time.monotonic() + startup_timeout)
+            deadline = time.monotonic() + startup_timeout
+            _wait_for_model(process, port, service._headers, alias, deadline)
+            if live_profile:
+                service.warm_prefix(timeout=deadline - time.monotonic())
             yield service
         finally:
             service.close()

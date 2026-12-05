@@ -13,6 +13,10 @@ from __future__ import annotations
 import argparse
 import os
 import time
+import warnings
+from contextlib import ExitStack
+from pathlib import Path
+from threading import Event
 
 from core.config import DEFAULT_CONFIG_PATH, RuntimeConfig, load_config
 from core.engine import VoiceAssistantEngine
@@ -20,15 +24,61 @@ from core.logger import EventLogger
 from eval.analyze_logs import analyze_jsonl
 
 
-def build_models(config: RuntimeConfig | None = None):
-    from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
+def build_tts(sherpa_root, *, live: bool = False):
+    from tts.sherpa_tts import SherpaMatchaTTS, SherpaVitsTTS
+
+    if live:
+        model_dir = Path(sherpa_root) / "matcha-icefall-zh-baker"
+        if all((model_dir / name).is_file() for name in SherpaMatchaTTS.MODEL_FILES):
+            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 4 threads)...", flush=True)
+            tts = SherpaMatchaTTS(model_dir, num_threads=4)
+            tts.warmup()
+            return tts
+
+    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
+    tts = SherpaVitsTTS(
+        os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
+        num_threads=4,
+        default_sid=21,
+    )
+    tts.warmup()
+    return tts
+
+
+def build_dialogue(config: RuntimeConfig, resources: ExitStack | None = None):
+    options = config.dialogue_options
+    model_path = Path(options["model_path"]).expanduser()
+    print(f"[Init] Loading {model_path.name} with {options['backend']}...", flush=True)
+    if options["backend"] == "llama_server":
+        from dialogue.native_dialogue import open_native_dialogue
+
+        if resources is None:
+            raise ValueError("Pass an ExitStack to own the llama_server process")
+        server_bin = Path(options["server_bin"]).expanduser()
+        return resources.enter_context(open_native_dialogue(
+            model_path, executable=server_bin, live_profile=True,
+            n_threads=options["threads"], n_ctx=options["n_ctx"], max_tokens=options["max_tokens"],
+        ))
+
     from dialogue.local_llm import LocalLlamaDialogue
+
+    return LocalLlamaDialogue(
+        model_path=str(model_path),
+        n_ctx=1024,
+        n_threads=4,
+        max_tokens=72,
+        repeat_penalty=1.18,
+        warmup=True,
+    )
+
+
+def build_models(config: RuntimeConfig | None = None, *, live: bool = False,
+                 resources: ExitStack | None = None):
+    from asr.sherpa_asr import SherpaStreamingASR, SileroVAD
     from qa.local_qa import DEFAULT_FAQ, IntentRouter, LocalQA
-    from tts.sherpa_tts import SherpaVitsTTS
 
     config = config or load_config()
     sherpa_root = os.path.expanduser("~/models/sherpa")
-    llm_path = os.path.expanduser("~/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
 
     t0 = time.perf_counter()
     print("[Init] Loading Silero VAD...", flush=True)
@@ -39,48 +89,46 @@ def build_models(config: RuntimeConfig | None = None):
     )
 
     print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-14M (2 threads)...", flush=True)
+    hotwords_file = config.hotwords_file
+    if hotwords_file is not None and not hotwords_file.is_file():
+        warnings.warn(f"Hotword file missing: {hotwords_file}. Continuing without hotwords.", stacklevel=2)
+        hotwords_file = None
     asr = SherpaStreamingASR(
         os.path.join(sherpa_root, "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23"),
         num_threads=2,
+        hotwords_file=str(hotwords_file) if hotwords_file else "",
     )
 
-    print("[Init] Loading the D2 FAQ (BM25) and calibrated intent router...", flush=True)
+    print(f"[Init] Loading the D2 FAQ ({config.qa_backend}) and calibrated intent router...", flush=True)
     if not DEFAULT_FAQ.is_file():
         raise FileNotFoundError(f"Missing the integrated D2 FAQ: {DEFAULT_FAQ}")
-    qa = LocalQA(backend="bm25")
+    qa = LocalQA(backend=config.qa_backend, threads=config.qa_threads, model_dir=os.path.expanduser(
+        os.environ.get("QA_BGE_MODEL_DIR", "~/models/bge-small-zh-v1.5")))
     router = IntentRouter(qa=qa)
 
-    print("[Init] Loading local Qwen2.5-0.5B-Instruct (4 threads, repeat_penalty=1.18 + warmup)...", flush=True)
-    dialogue = LocalLlamaDialogue(
-        model_path=llm_path,
-        n_ctx=1024,
-        n_threads=4,
-        max_tokens=72,
-        repeat_penalty=1.18,
-        warmup=True,
-    )
+    dialogue = build_dialogue(config, resources)
 
-    print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
-    tts = SherpaVitsTTS(
-        os.path.join(sherpa_root, "vits-icefall-zh-aishell3"),
-        num_threads=4,
-        default_sid=21,
-        warmup=True,
-    )
+    tts = build_tts(sherpa_root, live=live)
     print(f"[Init] All 5 offline models ready in {time.perf_counter() - t0:.2f} s!", flush=True)
     return vad, asr, router, qa, dialogue, tts
 
 
 def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
+    config = config or load_config()
+    with ExitStack() as resources:
+        models = build_models(config, resources=resources)
+        _run_demo(config, models)
+
+
+def _run_demo(config, models) -> None:
     import numpy as np
     import soundfile as sf
 
     from asr.sherpa_asr import TimelineWavMic
     from tts.sherpa_tts import OfflineRecordingPlayer
 
-    config = config or load_config()
     os.makedirs("outputs", exist_ok=True)
-    vad, asr, router, qa, dialogue, tts = build_models(config)
+    vad, asr, router, qa, dialogue, tts = models
 
     # 准备两段真实中文测试语音：
     # 1) Turn 1：用 VITS 预先生成一条清晰的人声提问（或可换任何真实录音 WAV）
@@ -96,8 +144,15 @@ def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
         sf.write(path, samples, tts.sample_rate)
         return len(samples) / tts.sample_rate
 
-    dur1 = write_prompt_wav(q1_wav, "简单介绍一下树莓派是什么。")
-    dur2 = write_prompt_wav(q2_wav, "我们换个话题，聊聊今天天气。")
+    options = live_options(config, qa, dialogue)
+    first_prompt = "简单介绍一下树莓派是什么。"
+    interruption = "我们换个话题，聊聊今天天气。"
+    if options.get("idle_wakeup"):
+        first_prompt = "你好小派。" + first_prompt
+    if options["mode"] == "multi":
+        interruption = "你好小派。" + interruption
+    dur1 = write_prompt_wav(q1_wav, first_prompt)
+    dur2 = write_prompt_wav(q2_wav, interruption)
     print(f"  Turn 1 wav ({dur1:.2f}s) & Turn 2 barge-in wav ({dur2:.2f}s) ready.", flush=True)
 
     # 从第一段音频结束算起，给 ASR 判停与问答播放留出时间。
@@ -127,7 +182,7 @@ def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
         tts=tts,
         player=player,
         logger=logger,
-        **config.engine_options,
+        **options,
     )
     print(f"\n>>> Starting 100% OFFLINE Pi full-duplex demo (barge-in scheduled at t={barge_in_at}s)...", flush=True)
     engine.run()
@@ -142,32 +197,107 @@ def run_demo_bargein(config: RuntimeConfig | None = None) -> None:
     print("\nSaved assistant playback audio to: outputs/pi_offline_reply.wav")
 
 
+def live_options(config, qa, dialogue):
+    from asr.backchannel import RuleBackchannelFilter
+    from qa.fusion import RetrieveThenGenerate
+    from qa.kws import WakeWordSpotter
+
+    options = dict(config.engine_options)
+    duplex = config.duplex_options
+    options.update(mode=duplex["mode"], ducking_gain=duplex["ducking_gain"],
+                   backchannel_max_ms=duplex["backchannel_max_ms"])
+    if duplex["mode"] == "single":
+        options["backchannel_filter"] = RuleBackchannelFilter(max_ms=duplex["backchannel_max_ms"])
+    if duplex["mode"] == "multi" or duplex["kws_enabled"]:
+        options["kws"] = WakeWordSpotter(
+            os.environ.get("QA_KWS_MODEL_DIR", "~/models/kws"),
+            Path(__file__).resolve().parent / "qa" / "data" / "wakeword.txt",
+            threads=1,
+            accepted_words={"你好小派", "小派小派"},
+        )
+        options["idle_wakeup"] = True
+    if config.qa_polish:
+        options["qa_reply_stream"] = RetrieveThenGenerate(qa, dialogue).stream_accepted
+    return options
+
+
 def run_live(config: RuntimeConfig | None = None) -> None:
+    config = config or load_config()
+    with ExitStack() as resources:
+        models = build_models(config, live=True, resources=resources)
+        _run_live(config, models)
+
+
+def _warmup_live_aec(mic, player, tts, vad, asr, kws, logger) -> None:
+    greeting = "你好，我是小派，可以和我对话了"
+    finished = Event()
+    # The engine installs its own sentence callback after the greeting.
+    player.on_sentence_done(lambda _sid, _text: finished.set())
+    produced_audio = False
+    for chunk in tts.synth(greeting):
+        if len(chunk):
+            produced_audio = True
+            player.play(chunk, sentence_id=0, sentence_text=greeting)
+    if not produced_audio:
+        raise RuntimeError("TTS produced no audio for the AEC greeting")
+    player.mark_sentence_end(0, greeting)
+    # wait_idle has no timeout result. Confirm the final marker before listening.
+    deadline = time.monotonic() + 10.0
+    player.wait_idle(timeout=10.0)
+    if not finished.wait(timeout=max(0.0, deadline - time.monotonic())):
+        raise TimeoutError("AEC greeting did not finish playing within 10 seconds")
+    time.sleep(0.25)
+    mic.discard_pending()
+    vad.reset()
+    asr.reset()
+    if kws is not None:
+        kws.reset()
+    logger.event("aec_warmup_done", text=greeting)
+
+
+def _make_wakeup_chime(sample_rate: int):
+    import numpy as np
+
+    n1 = int(sample_rate * 0.065)
+    n2 = int(sample_rate * 0.085)
+    t1 = np.arange(n1, dtype=np.float32) / sample_rate
+    t2 = np.arange(n2, dtype=np.float32) / sample_rate
+    tone1 = 0.22 * np.sin(2.0 * np.pi * 880.0 * t1) * np.hanning(n1)
+    tone2 = 0.22 * np.sin(2.0 * np.pi * 1175.0 * t2) * np.hanning(n2)
+    return np.concatenate([tone1, tone2]).astype(np.float32)
+
+
+def _run_live(config, models) -> None:
     from asr.sherpa_asr import SoundDeviceMic
     from tts.sherpa_tts import SoundDevicePlayer
 
-    config = config or load_config()
-    vad, asr, router, qa, dialogue, tts = build_models(config)
-    mic = SoundDeviceMic()
-    player = SoundDevicePlayer(sample_rate=tts.sample_rate)
+    vad, asr, router, qa, dialogue, tts = models
+    options = live_options(config, qa, dialogue)
     log_path = str(config.log_dir / f"pi_live_{int(time.time())}.jsonl")
     logger = EventLogger(log_path=log_path, echo=True)
-
-    engine = VoiceAssistantEngine(
-        mic=mic,
-        vad=vad,
-        asr=asr,
-        router=router,
-        qa=qa,
-        dialogue=dialogue,
-        tts=tts,
-        player=player,
-        logger=logger,
-        **config.engine_options,
-    )
-    print("\n>>> [LIVE MODE] 请对着麦克风说话（播放时直接开口即可打断，Ctrl+C 退出）...", flush=True)
     try:
-        engine.run()
+        with ExitStack() as devices:
+            mic = SoundDeviceMic()
+            devices.callback(mic.close)
+            player = SoundDevicePlayer(sample_rate=tts.sample_rate)
+            devices.callback(player.close)
+            _warmup_live_aec(mic, player, tts, vad, asr, options.get("kws"), logger)
+            if options.get("idle_wakeup"):
+                chime = _make_wakeup_chime(tts.sample_rate)
+                options["on_wakeup"] = lambda _kw: player.play(chime, sentence_id=0, sentence_text="")
+            filler_chunks = [chunk for chunk in tts.synth("嗯，让我想想") if len(chunk)]
+            if filler_chunks:
+                import numpy as np
+                filler_audio = np.concatenate(filler_chunks).astype(np.float32)
+                options["on_chat_thinking"] = lambda: player.play(filler_audio, sentence_id=0, sentence_text="")
+            engine = VoiceAssistantEngine(
+                mic=mic, vad=vad, asr=asr, router=router, qa=qa, dialogue=dialogue,
+                tts=tts, player=player, logger=logger, **options,
+            )
+            instruction = "请说“你好小派”或“小派小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
+            print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
+            devices.pop_all()  # engine.run() owns and closes both streams.
+            engine.run()
     except KeyboardInterrupt:
         print("\n>>> Exiting live mode...")
     finally:

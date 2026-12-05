@@ -24,11 +24,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Collection, List, Optional
 
 import numpy as np
 
-from core.interfaces import FRAME_SAMPLES, SAMPLE_RATE
+from core.interfaces import FRAME_SAMPLES, SAMPLE_RATE, WakeWordDetector
 
 DEFAULT_KEYWORDS = ("你好小派", "小派小派")
 
@@ -57,7 +57,7 @@ def resolve_model_files(model_dir: str | Path) -> dict:
     return {k: str(v) for k, v in files.items()}
 
 
-class WakeWordSpotter:
+class WakeWordSpotter(WakeWordDetector):
     """流式关键词唤醒：逐帧喂入，命中即返回唤醒词。"""
 
     def __init__(
@@ -68,6 +68,7 @@ class WakeWordSpotter:
         boost: float = 2.0,
         threshold: float = 0.35,
         threads: int = 2,
+        accepted_words: Collection[str] | None = None,
     ):
         try:
             import sherpa_onnx
@@ -77,6 +78,7 @@ class WakeWordSpotter:
             ) from exc
 
         self._sherpa = sherpa_onnx
+        self.accepted_words = None if accepted_words is None else frozenset(accepted_words)
         self.model_dir = Path(model_dir).expanduser()
         files = resolve_model_files(self.model_dir)
 
@@ -119,14 +121,16 @@ class WakeWordSpotter:
             self.stream.accept_waveform(sample_rate=SAMPLE_RATE, waveform=block)
             while self.spotter.is_ready(self.stream):
                 self.spotter.decode_stream(self.stream)
-            text = self.spotter.get_result(self.stream)
-            if text:
-                result = text
-                self.spotter.reset_stream(self.stream)
+                text = self.spotter.get_result(self.stream)
+                if text:
+                    if self.accepted_words is None or text in self.accepted_words:
+                        result = text
+                    self.spotter.reset_stream(self.stream)
         return result
 
     def reset(self) -> None:
-        self.spotter.reset_stream(self.stream)
+        # A new listening interval must not inherit encoder context from an earlier one.
+        self.stream = self.spotter.create_stream()
         self._pending = np.zeros(0, dtype=np.float32)
 
     def close(self) -> None:
