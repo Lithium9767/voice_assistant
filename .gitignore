@@ -30,6 +30,7 @@ outputs/
 /*.docx
 /*.pptx
 /_remote_main_check/
+/.pptx_work/
 
 # OS / IDE
 .DS_Store
