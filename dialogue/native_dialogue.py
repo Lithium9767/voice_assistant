@@ -15,10 +15,13 @@ import threading
 import time
 
 from core.interfaces import Dialogue, TurnMessage
+from .confirmed_edits import updated_reply
 from .explicit_reply import explicit_reply
 from .grounded_answer import grounded_messages, ready_to_speak, verified_stream
 from .spoken_output import INTERRUPTED_MARKERS, _spoken_chunks
-from .turn_guidance import independent_question, standalone_request
+from .turn_guidance import (
+    independent_question, offline_forecast, remaining_ingredient_request, standalone_request,
+)
 
 SYSTEM_PROMPT = (
     "你是中文口语助手，直接回答用户最后一次发言。参考对话里的具体资料，"
@@ -119,6 +122,16 @@ class NativeDialogue(Dialogue):
         if fresh is not None:
             history, text = (), fresh
         exact = explicit_reply(history, text)
+        if self._live_profile and not history and exact is None:
+            exact = offline_forecast(text)
+        if self._live_profile and history and exact is None:
+            exact = updated_reply(history, text)
+            if exact is None:
+                # Use a confirmed positive list rather than repeating a dropped
+                # ingredient in the prompt. Keep standing instructions intact.
+                recipe = remaining_ingredient_request(history, text, concise=True)
+                if recipe:
+                    history, text = (), recipe
         if exact is not None:
             return (part for part in (exact,) if not stop.is_set())
         messages = _messages(history, text, prompt_budget=self._prompt_budget, live=self._live_profile)

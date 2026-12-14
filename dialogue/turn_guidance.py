@@ -72,6 +72,49 @@ def standalone_request(text: str) -> str | None:
     return None
 
 
+# A complete new request must supply its own object. Be conservative with
+# references, user preferences and ambiguous follow-ups. No second model load.
+_DIRECT_REQUEST = re.compile(
+    r"^(?:请问|请|帮我|麻烦你|能不能|给我)*(?:"
+    r"(?:怎么|如何|怎样)(?:做|煮|制作|清洗|清洁|修理|种植|烹饪|安装|使用|保存|画|写|炒|烤|蒸)"
+    r"(?:一[个份道碗杯张])?(?P<object>[\w·]{1,18})"
+    r"|(?:写|编|拟)(?:一?[首段篇封句条])?(?:关于)?(?P<topic>[\w·]{2,18}?)"
+    r"(?:的)?(?:诗歌?|故事|短文|祝福语?|作文|散文|文案|演讲稿|贺词|歌词)"
+    r"|(?P<city>[\u4e00-\u9fff]{2,10}?)(?:今天|明天|后天|本周|周末)?(?:的)?"
+    r"(?:天气(?:怎么样|如何)?|气温(?:多少度|如何)?|(?:会不会|会|要)?下[雨雪]吗?))"
+    r"[？?。！!]*$"
+)
+_DEPENDENT = re.compile(r"这|那|它|该|以上|上文|你|刚|继续|再|同样|剩下|原|其他|其余|之前|计划|方案|内容|材料|做法|主题|标题|步骤|细节|问题|安排|第二|第一")
+_PREFERENCE = re.compile(r"过敏|忌口|不能吃|不吃|只吃|不喜欢|不要用|不能用|只用|只能|必须|偏好|记住|我喜欢|我家有|家里有|只有|只剩|手头有|冰箱里|避免")
+
+
+def offline_forecast(text: str) -> str | None:
+    """No live forecast source is configured in the offline dialogue backend."""
+    match = _DIRECT_REQUEST.fullmatch(text.strip())
+    if match and match["city"] and re.search(r"今天|明天|后天|周末|本周|现在|实时", text):
+        return "我现在离线，查不到实时天气和预报。"
+    return None
+
+
+def _independent_request(history, request):
+    match = _DIRECT_REQUEST.fullmatch(request)
+    if not match or _DEPENDENT.search(request):
+        return False
+    subject = next(x for x in match.groups() if x)
+    subject = re.sub(r"^(?:今天|明天|后天|周末|本周)", "", subject)
+    if not subject or subject in ("一", "个", "字", "菜", "饭", "东西", "文章", "好"):
+        return False
+    # Compare literal spans only within each turn, never across boundaries.
+    width = min(2, len(subject))
+    terms = [subject[i:i+width].casefold() for i in range(len(subject)-width+1)]
+    for turn in history:
+        if turn.role == "user" and _PREFERENCE.search(turn.content):
+            return False
+        if any(word in turn.content.casefold() for word in terms):
+            return False
+    return True
+
+
 def independent_question(history: Sequence[TurnMessage], text: str) -> str | None:
     """Detach an explicit switch or a factual question naming a new subject."""
     if not history:
@@ -93,12 +136,14 @@ def independent_question(history: Sequence[TurnMessage], text: str) -> str | Non
                 return request
             fact = _FACT_QUERY.fullmatch(request)
             if not fact:
-                return None
-            subject = (fact["intro"] or fact["topic"]).removesuffix("是什么").strip()
-            if (not re.fullmatch(r"[\w· ./+#-]{1,32}", subject)
-                    or _CONTEXT_SUBJECT.search(subject)
-                    or any(subject.casefold() in turn.content.casefold() for turn in history)):
-                return None
+                if not _independent_request(history, request):
+                    return None
+            else:
+                subject = (fact["intro"] or fact["topic"]).removesuffix("是什么").strip()
+                if (not re.fullmatch(r"[\w· ./+#-]{1,32}", subject)
+                        or _CONTEXT_SUBJECT.search(subject)
+                        or any(subject.casefold() in turn.content.casefold() for turn in history)):
+                    return None
     if REFERS_BACK.search(request) or _FOLLOWUP.search(request):
         return None
     if any(turn.role == "user" and _STANDING.search(turn.content) for turn in history):
@@ -122,7 +167,7 @@ _COOKING_FOLLOWUP = re.compile(
 )
 
 
-def remaining_ingredient_request(history: Sequence[TurnMessage], text: str) -> str | None:
+def remaining_ingredient_request(history: Sequence[TurnMessage], text: str, *, concise=False) -> str | None:
     """Build a positive pantry list for an explicit omission; leave the recipe to the model."""
     edit = _EXCLUDE_INGREDIENTS.fullmatch(text.strip())
     if not edit or not 1 <= len(history) <= 4:
@@ -151,6 +196,8 @@ def remaining_ingredient_request(history: Sequence[TurnMessage], text: str) -> s
     purpose = (source["meal"] + "。" if source["meal"] else "")
     if len(users) == 2:
         purpose += users[1].rstrip("。！？!?") + "。"
+    if concise:
+        return purpose + "只用" + "、".join(remaining) + "，怎么做一道简单的家常菜？"
     return purpose + "只用" + "、".join(remaining) + "。用一句话从动手讲到做好，热菜讲清怎么做熟。直接说步骤，省略开头和食材清单。"
 
 
