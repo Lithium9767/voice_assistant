@@ -175,16 +175,23 @@ def _share(text: str) -> str | None:
     text = sentences[-1]
     if len(sentences) > 1 and not re.search(SHARE, text):
         text = sentences[-2] + "，" + text
-    if not PER_PERSON.search(text) or not re.search(SHARE, text):
+    # Separate the requested share from the quantities in the premise.
+    question = re.search(
+        rf"(?:^|[，,]|分)(?P<target>每一?|一)个?(?P<recipient>[人份组队班])(?:能|可以)?"
+        rf"(?:分|拿|得|领|摊)?到?(?:几|多少)(?P<unit>{AMOUNT_UNIT})?$", text)
+    if not (question or PER_PERSON.search(text)) or not re.search(SHARE, text):
         return None
-    groups = list(re.finditer(rf"({NUMBER})({GROUP_UNIT})", text))
-    amounts = list(re.finditer(rf"({NUMBER})({AMOUNT_UNIT})", text))
+    if re.search(r"(?:不|别|禁止|取消)[^，,]{0,6}(?:分|摊)|[“”「」\"]|改写|润色|按比例|先留|剩下再", text):
+        return None
+    premise = text[:question.start("target")] if question else text
+    groups = list(re.finditer(rf"({NUMBER})({GROUP_UNIT})", premise))
+    amounts = list(re.finditer(rf"({NUMBER})({AMOUNT_UNIT})", premise))
     # A measure word such as 个 in 四个人 also matches the amount pattern.
     amounts = [a for a in amounts if not any(a.start() == g.start() for g in groups)]
     if len(amounts) != 1 or len(groups) != 1:
         return None
     # Decline mixed quantities and extra constraints ("先留两块", "再加两人").
-    numbers = list(re.finditer(NUMBER, re.sub(r"一共|一人(?=[能可分得领拿几])|(?<=每)一", "", text)))
+    numbers = list(re.finditer(NUMBER, re.sub(r"一共|(?<=每)一", "", premise)))
     if len(numbers) != 2:
         return None
     count = _number(groups[0][1])
@@ -196,6 +203,10 @@ def _share(text: str) -> str | None:
         if noun in groups[0][2]:
             label = "每" + noun
             break
+    if question and ("每" + question["recipient"] != label or question["unit"] not in (None, amounts[0][2])):
+        return None
+    if any("每" + noun != label for noun in re.findall(r"每(?:一?个?)?([人份组队班])", text)):
+        return None
     unit = amounts[0][2]
     quotient = value / count
     whole_items = unit in {

@@ -20,18 +20,34 @@ _ALIAS = {"日子": "日期", "集合点": "地点", "地址": "地点", "截止
 _LABEL = "|".join((*_FIELDS, *_ALIAS))
 _CHANGE = re.compile(
     rf"(?:把|将)?({_LABEL})(?:也)?(能不能|能否|能|可以|要不要|建议)?"
-    r"(?:改到|改成|换成|换到|改为|换为|挪到|调到|加到|改用)(.{1,24}?)"
+    r"(?:改到|改成|换成|换到|改为|换为|挪到|调到|调至|调整至|调整到|调整为|改至|移到|移至|加到|改用)(.{1,24}?)"
     r"(可以吗|行吗|好吗|吗|怎么样)?$"
 )
 _REMOVE = re.compile(rf"(?:删除|去掉|取消)({_LABEL})$")
-_KEEP = re.compile(rf"(?:其余|其他|其他条件|{_LABEL})(?:都)?(?:照旧|不变|不动)$")
-_READ = re.compile(r"(?:请|直接|再|重新|重|完整|再把|把|按原来的){0,4}(?:确定的|新的|原来的)?"
+_KEEP = re.compile(rf"(?:(?:其余|其他|其它|剩下)(?:的|条件)?|{_LABEL})(?:都)?(?:照旧|不变|不动|照原样|保持原样)$")
+_READ = re.compile(r"(?:请|直接|再|重新|重|完整|给我|帮我|再把|把|按原来的){0,4}(?:确定的|新的|原来的)?"
                    r"(?:要求|内容|安排|通知|全部|整句|结果)?(?:说|念|读|报)(?:一遍|一下|出来|完整|通知)$")
 _ACCEPT = re.compile(r"(?:好的?[，,]?)?(?:那就|就按|确认|同意)(?:那个|这个|这样)?(?:改|换|办|定)?[吧了]?$")
 _REJECT = re.compile(r"(?:算了|不改了|不用改了|不要改了|取消提议|还是按原来的)$")
 _ASK = re.compile(r"(?:现在|最后|请问)?(?:在哪[里儿]?(?:集合|碰头|见面)?|地点是什么|几号|哪天|几点|什么格式|谁负责)$")
 _UNCERTAIN = re.compile(r"或者|如果|之前|也许|可能|假设|待定|备选|不确定|还没|别改|不要|换个话题|取消了|原先|提议|建议|是否|可以吗|能否|[?？]")
 _SEP = re.compile(r"[，,。；;！？!?\n]+")
+
+
+# Infer the target of an unlabeled edit only from a typed value.
+_DATE_EDIT = re.compile(rf"(?:改在|改到|挪到|移到|调至|改至|调整到)({DAY})(?:办|举行|进行)?(?:吧)?")
+_COUNT_EDIT = re.compile(rf"(?:数量|份数|东西)(?:就按|按|换成|改成|调整为)({_FIELDS['数量'].pattern})(?:准备|来准备|来办)?(?:吧)?")
+
+
+def _parse_edit(part):
+    for pattern, field in ((_DATE_EDIT, "日期"), (_COUNT_EDIT, "数量")):
+        match = pattern.fullmatch(part)
+        if match:
+            return field, match[1], False
+    match = _CHANGE.fullmatch(part)
+    if match:
+        return _ALIAS.get(match[1], match[1]), match[3], bool(match[2] or match[4])
+    return None
 
 
 def _span(facts, key):
@@ -80,7 +96,7 @@ def updated_reply(history, text):
     if re.search(r"不要|不能|假如|先不|记得|请问|帮我|翻译|是否|待确认|取消|改成|改为|换到|改到", users[0]):
         return None
     facts = [p.strip() for p in _SEP.split(users[0]) if p.strip()]
-    if not 2 <= len(facts) <= 9 or any(_CHANGE.fullmatch(p) for p in facts):
+    if not 2 <= len(facts) <= 9 or any(_parse_edit(p) for p in facts):
         return None
     pending = {}
     changed = False
@@ -97,7 +113,8 @@ def updated_reply(history, text):
         for part in parts:
             tentative = part.endswith(("?", "？"))
             part = part.rstrip("?？")
-            if tentative and not (_ASK.fullmatch(part) or _CHANGE.fullmatch(part)):
+            edit = _parse_edit(part)
+            if tentative and not (_ASK.fullmatch(part) or edit):
                 return None
             if _KEEP.fullmatch(part):
                 continue
@@ -121,13 +138,13 @@ def updated_reply(history, text):
                     return None
                 confirm = changed = True
                 continue
-            edit = _CHANGE.fullmatch(part)
             remove = _REMOVE.fullmatch(part)
             if not edit and not remove:
                 return None
-            label = (edit or remove)[1]
-            key = _ALIAS.get(label, label)
-            value = edit[3] if edit else None
+            if edit:
+                key, value, proposal = edit
+            else:
+                key, value = _ALIAS.get(remove[1], remove[1]), None
             if value and key == "时间" and re.search(DAY, value):
                 key = "日期时间" if re.search(CLOCK, value) else "日期"
             targets = {"日期", "时间"} if key == "日期时间" else {key}
@@ -136,7 +153,7 @@ def updated_reply(history, text):
             touched.update(targets)
             if remove and tentative:
                 return None
-            if edit and (edit[2] or edit[4] or tentative):
+            if edit and (proposal or tentative):
                 if not _apply(facts.copy(), key, value):
                     return None
                 if key in pending and pending[key] != value:
