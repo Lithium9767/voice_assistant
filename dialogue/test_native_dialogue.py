@@ -72,12 +72,37 @@ class NativeDialogueTests(unittest.TestCase):
         self.assertEqual(messages[1]["content"], turns[0].content)
         self.assertEqual(len(messages), len(turns) + 2)
 
+    def test_live_chat_isolates_an_independent_subject_and_keeps_followups(self):
+        model = NativeDialogue(self.model._port, "unit-test", 48, n_ctx=512, live_profile=True)
+        self.addCleanup(model.close)
+        turns = [
+            TurnMessage("user", "最早我们聊过午饭。"), TurnMessage("assistant", "明白。"),
+            TurnMessage("user", "天津大学在哪里？"), TurnMessage("assistant", "卫津路和北洋园。"),
+            TurnMessage("user", "简单介绍一下天津大学"), TurnMessage("assistant", "天津大学【被用户打断】"),
+        ]
+        for question in ("简单介绍一下南开大学", "南开大学是什么？", "请问南开大学在哪里？"):
+            with self.subTest(question=question):
+                list(model.stream(turns, question))
+                messages = self.inputs[-1]["messages"]
+                self.assertLessEqual(len(messages[0]["content"]), 30)
+                self.assertEqual(messages[1:], [{"role": "user", "content": question}])
+
+        list(model.stream(turns, "它还有哪些校区？"))
+        messages = self.inputs[-1]["messages"]
+        self.assertEqual([item["content"] for item in messages[1:-1]],
+                         [turn.content.removesuffix("【被用户打断】") for turn in turns[-4:]])
+        self.assertIn("打断", messages[-1]["content"])
+        self.assertTrue(messages[-1]["content"].endswith("它还有哪些校区？"))
+
     def test_budget_boundary_never_keeps_an_orphan_assistant_reply(self):
         turns = [TurnMessage("user", "旧资料" * 1000), TurnMessage("assistant", "旧答。")]
         for number in range(3):
             turns.extend([TurnMessage("user", f"资料{number}"), TurnMessage("assistant", "收到")])
         messages = _messages(turns, "继续", prompt_budget=400)
         self.assertEqual([m["content"] for m in messages[1:-1]], [t.content for t in turns[2:]])
+        # The live budget should discard the complete oversized turn before the HTTP call.
+        short = _messages([*turns[:2], *turns[-2:]], "继续", prompt_budget=160, live=True)
+        self.assertEqual([m["content"] for m in short[1:-1]], [t.content for t in turns[-2:]])
 
     def test_native_stream_hides_private_fields_and_split_thinking_tags(self):
         self.assertEqual("".join(self.model.stream([], "聊聊我的安排")), "可以。")
@@ -89,6 +114,19 @@ class NativeDialogueTests(unittest.TestCase):
         self.assertEqual(list(old), [])
         self.assertEqual("".join(new), "可以。")
         self.assertEqual(len(self.inputs), 1)
+
+    def test_live_prefix_warmup_uses_real_generation_prefix_and_slot(self):
+        model = NativeDialogue(self.model._port, "unit-test", 48, n_ctx=512, live_profile=True)
+        self.addCleanup(model.close)
+        model.warm_prefix(timeout=2)
+        self.assertEqual("".join(model.stream([], "现在聊聊下雨天吧")), "可以。")
+        prepared, actual = self.inputs
+        self.assertEqual(prepared["messages"][0], actual["messages"][0])
+        self.assertNotEqual(prepared["messages"][-1], actual["messages"][-1])
+        self.assertEqual((prepared["max_tokens"], actual["max_tokens"]), (1, 48))
+        for body in (prepared, actual):
+            self.assertTrue(body["cache_prompt"])
+            self.assertEqual(body["id_slot"], 0)
 
     def test_cancel_while_waiting_for_headers_allows_immediate_next_request(self):
         old = self.model.stream([], "等待旧请求")
