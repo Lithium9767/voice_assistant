@@ -1,5 +1,5 @@
 {
-  "faq_total": 422,
+  "faq_total": 446,
   "faq_categories": {
     "图书馆": 39,
     "教务选课": 25,
@@ -13,27 +13,27 @@
     "科研竞赛": 25,
     "校园信息化": 24,
     "奖助学金": 24,
+    "天大校园": 24,
     "校园设施": 18,
     "自习室": 13,
     "校园卡": 12,
     "校园景点": 12,
     "学生宿舍及设施": 11,
     "电脑与上网": 11,
-    "公共交通": 9,
+    "公共交通": 10,
     "卡片证件": 9,
+    "食堂与餐饮店": 7,
     "演示与常识": 6,
-    "食堂与餐饮店": 4,
-    "天大校园": 4,
     "快递": 1
   },
   "faq_avg_question_chars": 9.5,
-  "faq_avg_answer_chars": 35.8,
-  "qa_eval_total": 90,
-  "qa_eval_answerable": 60,
-  "qa_eval_ood": 30,
-  "qa_dev_total": 60,
-  "qa_dev_answerable": 40,
-  "qa_dev_ood": 20,
+  "faq_avg_answer_chars": 37.3,
+  "qa_eval_total": 118,
+  "qa_eval_answerable": 78,
+  "qa_eval_ood": 40,
+  "qa_dev_total": 79,
+  "qa_dev_answerable": 51,
+  "qa_dev_ood": 28,
   "route_eval_total": 120,
   "route_eval_labels": {
     "cmd": 40,
@@ -49,5 +49,5 @@
   "route_dev_test_overlap": 0,
   "dev_test_query_overlap": 0,
   "dev_test_gold_overlap": 0,
-  "coverage": "14.2% 的 FAQ 被测试集用作 gold"
+  "coverage": "17.5% 的 FAQ 被测试集用作 gold"
 }

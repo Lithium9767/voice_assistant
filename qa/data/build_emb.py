@@ -5,7 +5,7 @@
     python qa/data/build_emb.py --model-dir ~/models/bge-small-zh-v1.5 --threads 8
 
 产物：
-- `qa/data/faq_emb.npy`        bge 题库句向量（float32，已 L2 归一化，约 590 KB / 295 条）
+- `qa/data/faq_emb.npy`        bge 题库句向量（问题：答案前 50 字，float32，已 L2 归一化）
 - `qa/data/emb_meta.json`      维度、条数、耗时、文件大小等元信息
 - `qa/data/lsa_artifacts.npz`  LSA 的 SVD 分量与 doc 向量（可选，`--with-lsa`）
 
@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from qa.local_qa import DEFAULT_FAQ, load_faq_csv  # noqa: E402
+from qa.local_qa import DEFAULT_FAQ, load_faq_csv, retrieval_text  # noqa: E402
 from qa.retrievers import BgeOnnxRetriever, LsaRetriever  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def main(argv=None) -> int:
     if not rows:
         print(f"FAQ 为空：{args.faq}（先跑 python qa/data/build_data.py）", file=sys.stderr)
         return 2
-    docs = [q for q, _, _ in rows]
+    docs = [retrieval_text(q, a) for q, a, _ in rows]
     print(f"题库：{args.faq}（{len(docs)} 条）")
 
     emb_path = Path(args.out)
@@ -66,7 +66,8 @@ def main(argv=None) -> int:
         "size_kb": round(size_kb, 1),
         "build_seconds": round(dt, 2),
         "per_doc_ms": round(1000.0 * dt / max(1, len(docs)), 2),
-        "model_dir": str(args.model_dir),
+        "model_name": Path(args.model_dir).expanduser().name,
+        "index_text": "question：answer[:50]",
         "query_instruction": BgeOnnxRetriever.QUERY_INSTRUCTION,
     }
     (DATA_DIR / "emb_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

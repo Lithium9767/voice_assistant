@@ -74,7 +74,7 @@ class EngineTurnTests(unittest.TestCase):
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
 
-    def test_faq_polish_requires_both_gates_and_multi_returns_to_idle(self):
+    def test_faq_polish_gates_with_high_score_bypass_and_multi_returns_to_idle(self):
         calls = []
         def polish(answer, score, margin, history):
             calls.append((answer, score, margin))
@@ -85,14 +85,18 @@ class EngineTurnTests(unittest.TestCase):
         self.engine.qa_reply_stream = polish
         self.engine.qa_margin_threshold = 0.1
         self.engine.router = SimpleNamespace(route=lambda text: "qa")
-        self.engine.qa = SimpleNamespace(answer=lambda text: ("标准答案", 0.9, 0.2 if text == "命中" else 0.01))
-        for index, text in enumerate(("命中", "低分差")):
+        self.engine.qa = SimpleNamespace(answer=lambda text: {
+            "命中": ("标准答案", 0.9, 0.2),        # passes both gates
+            "低分差": ("标准答案", 0.8, 0.01),      # grey zone: margin blocks
+            "高分低差": ("标准答案", 0.9, 0.01),    # score >= 0.85: margin bypassed
+        }[text])
+        for index, text in enumerate(("命中", "低分差", "高分低差")):
             self.engine._start_turn(text)
             self.wait(self.player.waiting[index])
             worker = self.engine._tts_worker
             self.player.resume[index].set()
             self.join(worker)
-        self.assertEqual(calls, [("标准答案", 0.9, 0.2)])
+        self.assertEqual(calls, [("标准答案", 0.9, 0.2), ("标准答案", 0.9, 0.01)])
         self.assertEqual(self.engine.state.value, "IDLE")
 
     def test_asr_names_are_corrected_for_routing_answers_and_history(self):

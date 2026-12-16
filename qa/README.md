@@ -8,16 +8,35 @@
 > 意图路由从规则版 0.82 提到 0.93（换成 bge 置信度 0.94）；混合检索在 Top-3 与误答率上最好**。
 > 所有数字都由本目录的考卷实测得到，三条命令可复现。
 
+> **2026-12-16 更新（446 条题库 / 118 条考卷 / hybrid 主链路）**
+>
+> 题库并入北洋园等 106 条校园条目后，再加 24 条泛问别名（“天津大学北洋园校区/怎么样/有什么/在哪里…”）；
+> 单人/多人配置统一为 **hybrid（BM25 + bge）**；bge 索引改为「问题：答案前 50 字」；
+> 路由 `margin` 改为**取第一个答案不同的候选**；引擎在 `score >= 0.85` 时免检 margin，只有 0.65–0.85 灰区看 margin。
+> 最新结果（`results/bench_qa.csv`、`results/bench_router.csv`）：
+>
+> | 项 | 316 / 90 条（旧） | 446 / 118 条（新） |
+> | :-- | :-- | :-- |
+> | 主链路 | bge（多模式）/ bm25（单模式） | **hybrid** |
+> | Top-1（按 gold id） | 0.800（bge） | **0.795**（hybrid；原 60 条子集 0.850） |
+> | Top-1（按答案等价） | — | **0.833** |
+> | Top-3 / MRR@5 | 0.900 / 0.835 | **0.923 / 0.856** |
+> | 召回@0.65 / 误答@0.65 | 0.717 / 0.033 | **0.769 / 0.050** |
+> | 引擎采纳可答题 / 其中答对 | — | **0.910 / 0.782** |
+> | 路由准确率（120 条） | 0.925 | **0.917** |
+>
+> 下面 3.x 里 316 条时期的表格保留为历史存档，**最新数字以本块与 `results/` 为准**。
+
 ---
 
 ## 1. 交付清单
 
 | 交付物 | 文件 | 说明 |
 | :-- | :-- | :-- |
-| **D2 题库** | `data/faq.csv`（**316 条**） | 严格按交接格式：仅 `question,answer` 两列、UTF-8 |
-| **D2 考卷** | `data/qa_eval.csv`（90 条） | `query,gold_id`；`gold_id=-1` 表示“知识库无答案”（超纲题） |
-| 题库类别表 | `data/faq_meta.csv` | `id,question,category`，14 个主题；报告统计用，不破坏 D2 约定 |
-| 阈值标定集 | `data/qa_dev.csv`（60 条） | 与考卷 **query 与 gold 全不重叠** |
+| **D2 题库** | `data/faq.csv`（**446 条**） | 严格按交接格式：仅 `question,answer` 两列、UTF-8 |
+| **D2 考卷** | `data/qa_eval.csv`（118 条） | `query,gold_id`；`gold_id=-1` 表示“知识库无答案”（超纲题） |
+| 题库类别表 | `data/faq_meta.csv` | `id,question,category`，24 个主题；报告统计用，不破坏 D2 约定 |
+| 阈值标定集 | `data/qa_dev.csv`（79 条） | 与考卷 **query 与 gold 全不重叠** |
 | 路由评测集 | `data/route_eval.csv`（120 条）+ `data/route_dev.csv`（45 条） | qa/chat/cmd 各 40（dev 各 15） |
 | 检索实现 | `retrievers.py` `tokenizers.py` | TF-IDF / BM25 / LSA / bge-onnx / hybrid 五路 + Platt 标定 |
 | 接口实现 | `local_qa.py` | `LocalQA(QA)`、`IntentRouter(Router)`；保留 `BM25QA` / `KeywordRouter` 旧名 |
@@ -28,7 +47,7 @@
 | **真实口语回归集** | `data/route_d1_cases.csv` | 成员 1 的 D1 转写 9 条，固化成路由回归用例（见 3.6） |
 | **代码互审** | `notes/engine_review.md` | `core/engine.py` 351 行审出 6 条问题（含 2 个并发缺陷） |
 | **汇报材料** | `notes/standup_40s.md` | 40 秒口播稿（含计时点与提问预案） |
-| 单测 | `tests/test_qa_core.py` | **28 项**，不需要任何大模型即可跑 |
+| 单测 | `tests/test_qa_core.py` | **31 项**，不需要任何大模型即可跑 |
 | 结果 | `results/*.csv` `results/*.md` | 本文所有数字的来源 |
 
 ---
@@ -61,7 +80,7 @@ bge 模型（int8，约 24 MB）与词表获取方式见 `data/build_emb.py` 顶
 
 ## 3. 实测结果
 
-### 3.1 五路检索（考卷 90 条：可答 60 / 超纲 30；阈值 t=0.65，即 `config.yaml` 默认值）
+### 3.1 五路检索（历史存档：考卷 90 条；最新 118 条口径见顶部更新块）
 
 | backend | 分词 | Top-1 | Top-3 | MRR@5 | 召回@t | 误答@t | 精确率@t | p95 延迟 | 索引 |
 | :-- | :-- | --: | --: | --: | --: | --: | --: | --: | --: |

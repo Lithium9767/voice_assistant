@@ -34,8 +34,21 @@ _INTRO_QUESTIONS = {
     "天津大学": "天津大学在哪里",
     "树莓派": "树莓派是什么",
     "求是餐厅": "介绍一下卫津路校区求是餐厅",
+    "北洋园校区": "介绍一下北洋园校区",
+    "卫津路校区": "介绍一下卫津路校区",
+    "北洋园": "介绍一下北洋园校区",
+    "卫津路": "介绍一下卫津路校区",
+    "天津大学北洋园校区": "介绍一下北洋园校区",
+    "天津大学卫津路校区": "介绍一下卫津路校区",
 }
 DEV_CSV = DATA_DIR / "qa_dev.csv"
+
+# 检索建索引用文本：问题 + 答案前 50 字（build_emb.py 与 LocalQA 共用同一口径）。
+INDEX_ANSWER_CHARS = 50
+
+
+def retrieval_text(question: str, answer: str) -> str:
+    return f"{question}：{answer[:INDEX_ANSWER_CHARS]}"
 CALIBRATION_JSON = DATA_DIR / "calibration.json"
 ROUTER_PARAMS_JSON = DATA_DIR / "router_params.json"
 
@@ -176,7 +189,12 @@ class LocalQA(QA):
             **retriever_kwargs,
         )
         t0 = time.perf_counter()
-        self.retriever.fit(self.questions)
+        retrieval_docs = (
+            [retrieval_text(q, a) for q, a in zip(self.questions, self.answers)]
+            if backend == "bge"
+            else self.questions
+        )
+        self.retriever.fit(retrieval_docs)
         self.fit_seconds = time.perf_counter() - t0
 
         self.calibration_path = Path(calibration_path) if calibration_path else CALIBRATION_JSON
@@ -316,7 +334,8 @@ class LocalQA(QA):
         标准问句或其完整口语别名匹配时直接查表，只有一个候选，返回 (答案, 1.0, 1.0)。
         其余问法使用相似度检索：
         - `top1_score`：标定后的可信度，落在 [0,1]，可直接与 `config.yaml` 的 0.65 比较；
-        - `score_margin`：**原始分的相对间隔** `(raw1 - raw2) / raw1`，同样落在 [0,1]。
+        - `score_margin`：**原始分的相对间隔** `(raw1 - raw2) / raw1`，同样落在 [0,1]；raw2 取
+          第一个与 top1 **答案不同**的候选——这样补多少条同义问法都不会自己压低自己的 margin。
           不用「两个 sigmoid 之差」是因为标定曲线两端饱和，会把正确答案的间隔压到 0.05 以下，
           与 `margin_threshold: 0.10` 冲突（实测会误拒大量正确命中）。
         """
@@ -331,7 +350,11 @@ class LocalQA(QA):
         order = order_desc(scores)
         top1 = int(order[0])
         raw1 = float(scores[top1])
-        raw2 = float(scores[int(order[1])]) if order.size > 1 else 0.0
+        raw2 = 0.0
+        for j in order[1:]:
+            if self.answers[int(j)] != self.answers[top1]:
+                raw2 = float(scores[int(j)])
+                break
         p1 = self.calibrator.transform(raw1)
         if p1 <= 0.0:
             return "", 0.0, 0.0

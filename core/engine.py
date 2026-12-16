@@ -116,6 +116,7 @@ class VoiceAssistantEngine:
         first_chunk_split_comma: bool = True,
         min_first_chunk_chars: int = 4,
         qa_margin_threshold: float = 0.0,
+        qa_margin_bypass_score: float = 0.85,
         mode: DuplexMode = "single",
         backchannel_filter: BackchannelFilter | None = None,
         kws: WakeWordDetector | None = None,
@@ -146,6 +147,7 @@ class VoiceAssistantEngine:
         self.preroll_sec = preroll_sec
         self.qa_score_threshold = qa_score_threshold
         self.qa_margin_threshold = qa_margin_threshold
+        self.qa_margin_bypass_score = qa_margin_bypass_score
         self.first_chunk_split_comma = first_chunk_split_comma
         self.min_first_chunk_chars = min_first_chunk_chars
 
@@ -327,7 +329,9 @@ class VoiceAssistantEngine:
             if route == "qa" and not turn.cancelled.is_set():
                 answer, score, margin = self.qa.answer(user_text)
                 self.logger.event("qa_result", turn_id=turn.number, score=score, margin=margin)
-                if answer and score >= self.qa_score_threshold and margin >= self.qa_margin_threshold:
+                if answer and score >= self.qa_score_threshold and (
+                    score >= self.qa_margin_bypass_score or margin >= self.qa_margin_threshold
+                ):
                     if self.qa_reply_stream is not None:
                         accepted_answer = answer
                     elif self.streaming:

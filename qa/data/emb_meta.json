@@ -1,9 +1,12 @@
 {
-  "n_docs": 422,
+  "n_docs": 446,
   "dim": 512,
   "dtype": "float32",
   "file": "faq_emb.npy",
-  "size_kb": 844.1,
-  "query_instruction": "为这个句子生成表示以用于检索相关文章：",
-  "model_name": "bge-small-zh-v1.5"
+  "size_kb": 892.1,
+  "build_seconds": 1.22,
+  "per_doc_ms": 2.74,
+  "model_name": "bge-small-zh-v1.5",
+  "index_text": "question：answer[:50]",
+  "query_instruction": "为这个句子生成表示以用于检索相关文章："
 }

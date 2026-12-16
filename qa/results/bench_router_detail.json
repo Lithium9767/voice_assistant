@@ -1,5 +1,5 @@
 {
-  "backend": "bm25",
+  "backend": "hybrid",
   "dev_size": 45,
   "test_size": 120,
   "recommended": {
@@ -9,18 +9,18 @@
       "margin_threshold": 0.0,
       "cue_score_floor": 2.0
     },
-    "accuracy": 0.925,
-    "macro_f1": 0.9252928141817032,
+    "accuracy": 0.9166666666666666,
+    "macro_f1": 0.9175824175824175,
     "per_class": {
       "qa": {
-        "precision": 0.926829268292683,
-        "recall": 0.95,
-        "f1": 0.9382716049382716
+        "precision": 0.9473684210526315,
+        "recall": 0.9,
+        "f1": 0.9230769230769231
       },
       "chat": {
-        "precision": 0.8780487804878049,
-        "recall": 0.9,
-        "f1": 0.888888888888889
+        "precision": 0.8409090909090909,
+        "recall": 0.925,
+        "f1": 0.8809523809523809
       },
       "cmd": {
         "precision": 0.9736842105263158,
@@ -33,25 +33,25 @@
     "acc": 0.8666666666666667,
     "score_threshold": 0.7,
     "margin_threshold": 0.0,
-    "cue_score_floor": 0.4
+    "cue_score_floor": 2.0
   },
   "retrieval_params": {
     "score_threshold": 0.7,
     "margin_threshold": 0.0
   },
   "fused_metrics": {
-    "accuracy": 0.9,
-    "macro_f1": 0.8992666520206302,
+    "accuracy": 0.9166666666666666,
+    "macro_f1": 0.9175824175824175,
     "per_class": {
       "qa": {
-        "precision": 0.8478260869565217,
-        "recall": 0.975,
-        "f1": 0.9069767441860466
+        "precision": 0.9473684210526315,
+        "recall": 0.9,
+        "f1": 0.9230769230769231
       },
       "chat": {
-        "precision": 0.8888888888888888,
-        "recall": 0.8,
-        "f1": 0.8421052631578948
+        "precision": 0.8409090909090909,
+        "recall": 0.925,
+        "f1": 0.8809523809523809
       },
       "cmd": {
         "precision": 0.9736842105263158,
@@ -61,13 +61,13 @@
     },
     "confusion": {
       "qa": {
-        "qa": 39,
-        "chat": 1,
+        "qa": 36,
+        "chat": 4,
         "cmd": 0
       },
       "chat": {
-        "qa": 7,
-        "chat": 32,
+        "qa": 2,
+        "chat": 37,
         "cmd": 1
       },
       "cmd": {
@@ -79,14 +79,14 @@
   },
   "per_class": {
     "qa": {
-      "precision": 0.8478260869565217,
-      "recall": 0.975,
-      "f1": 0.9069767441860466
+      "precision": 0.9473684210526315,
+      "recall": 0.9,
+      "f1": 0.9230769230769231
     },
     "chat": {
-      "precision": 0.8888888888888888,
-      "recall": 0.8,
-      "f1": 0.8421052631578948
+      "precision": 0.8409090909090909,
+      "recall": 0.925,
+      "f1": 0.8809523809523809
     },
     "cmd": {
       "precision": 0.9736842105263158,

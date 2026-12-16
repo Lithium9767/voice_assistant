@@ -126,6 +126,8 @@ def main(argv=None) -> int:
     parser.add_argument("--model-dir", default=os.environ.get(
         "QA_BGE_MODEL_DIR", str(Path.home() / "models" / "bge-small-zh-v1.5")))
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--write-params", action="store_true",
+                        help="把 dev 选出的路由参数写入 qa/data/router_params.json")
     parser.add_argument("--out-dir", default=str(RESULTS_DIR))
     args = parser.parse_args(argv)
 
@@ -214,7 +216,7 @@ def main(argv=None) -> int:
     write_confusion_md(out_dir / "confusion_fused.md",
                        f"消融对照：疑问句式兜底版（{args.backend}）", m_fused["confusion"])
 
-    if args.backend == "bm25":
+    if args.backend == "bm25" or args.write_params:
         save_json(
             ROUTER_PARAMS_JSON,
             {
