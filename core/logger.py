@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 
@@ -18,6 +19,7 @@ class EventLogger:
         self.log_path = log_path
         self.echo = echo
         self._lock = threading.Lock()
+        self._listeners: list[Callable[[dict], None]] = []
         self._t0 = time.perf_counter()
         self._fp = None
         if log_path:
@@ -25,6 +27,16 @@ class EventLogger:
             if parent:
                 os.makedirs(parent, exist_ok=True)
             self._fp = open(log_path, "a", encoding="utf-8")
+
+    def add_listener(self, listener: Callable[[dict], None]) -> None:
+        with self._lock:
+            if listener not in self._listeners:
+                self._listeners.append(listener)
+
+    def remove_listener(self, listener: Callable[[dict], None]) -> None:
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
 
     def event(self, name: str, **kv: Any) -> dict:
         rec = {
@@ -40,6 +52,12 @@ class EventLogger:
                 self._fp.flush()
             if self.echo:
                 print(f"[EVENT] {line}")
+            listeners = list(self._listeners)
+        for listener in listeners:
+            try:
+                listener(rec)
+            except Exception:
+                pass
         return rec
 
     def close(self) -> None:

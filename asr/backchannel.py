@@ -23,6 +23,7 @@ _CLEAN_RE = re.compile(r"[\s，。！？、；：“”‘’（）()《》【�
 DEFAULT_BACKCHANNEL_ATOMS: Tuple[str, ...] = (
     "知道了",
     "我知道了",
+    "我明白了",
     "明白了",
     "没问题",
     "可以的",
@@ -202,8 +203,15 @@ class RuleBackchannelFilter(BackchannelFilter):
             if normed != cleaned and self._is_pure_backchannel(normed):
                 return "backchannel"
 
-        # 5. 刚进入 ducking 且尚未等到压低音量后的清晰人声时，对非强打断单字残音做短防抖
-        if len(cleaned) == 1 and speech_ms < 240.0:
+        # 「我明…」需再等一个字才能区分「我明白了」和「我明天…」，也允许前接「嗯」等附和。
+        if len(cleaned) < self.max_backchannel_chars:
+            lead, pronoun, tail = cleaned.rpartition("我")
+            if pronoun and tail in {"", "明", "明白", "知", "知道"}:
+                if not lead or self._is_pure_backchannel(lead):
+                    return "undecided"
+
+        # 5. 孤立单字可能是外放残音，等后续识别结果或累计人声达到上限。强打断词已优先处理。
+        if len(cleaned) == 1:
             return "undecided"
 
         # 6. 其余实质内容立即判为真打断

@@ -3,7 +3,7 @@
 用法（在仓库根目录）：
     python qa/data/build_data.py
 
-输入：qa/data/src/faq_*.csv（question,answer,category，无表头）、
+输入：qa/data/src/faq_*.csv（question,answer,category，无表头，可选第 4 列来源 URL）、
       qa/data/src/qa_eval_src.csv、qa/data/src/qa_dev_src.csv（query,gold_question,type）、
       qa/data/src/route_eval.csv（query,label）
 输出：qa/data/faq.csv（question,answer,category，无表头，兼容课程 qa_.csv 约定）

@@ -24,15 +24,41 @@ from core.logger import EventLogger
 from eval.analyze_logs import analyze_jsonl
 
 
-def build_tts(sherpa_root, *, live: bool = False):
+def _faq_sentences(answer: str, config: RuntimeConfig) -> list[str]:
+    from core.sentence_splitter import StreamingSentenceSplitter
+
+    options = config.engine_options
+    if not options["streaming"]:
+        return [answer]
+    splitter = StreamingSentenceSplitter(
+        first_chunk_split_comma=options["first_chunk_split_comma"],
+        min_first_chars=options["min_first_chunk_chars"],
+    )
+    return splitter.feed(answer) + splitter.flush()
+
+
+def build_tts(sherpa_root, *, live: bool = False, config=None, faq_answers=()):
     from tts.sherpa_tts import SherpaMatchaTTS, SherpaVitsTTS
 
     if live:
         model_dir = Path(sherpa_root) / "matcha-icefall-zh-baker"
         if all((model_dir / name).is_file() for name in SherpaMatchaTTS.MODEL_FILES):
-            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 4 threads)...", flush=True)
-            tts = SherpaMatchaTTS(model_dir, num_threads=4)
+            print("[Init] Loading sherpa-onnx Matcha-Baker (22.05 kHz, 3 threads)...", flush=True)
+            tts = SherpaMatchaTTS(model_dir, num_threads=3)
             tts.warmup()
+            if config is not None and faq_answers and not config.qa_polish:
+                from tts.wav_cache import WavCachedTTS
+
+                # 模型、词典、音色或语速变化时使用不同的缓存。
+                files = []
+                for name in SherpaMatchaTTS.MODEL_FILES:
+                    info = (model_dir / name).stat()
+                    files.append((name, info.st_size, info.st_mtime_ns))
+                return WavCachedTTS(
+                    tts,
+                    allowed_sentences=(s for a in faq_answers for s in _faq_sentences(a, config)),
+                    voice_signature=repr(("matcha-baker", files, tts.default_sid, tts.speed)),
+                )
             return tts
 
     print("[Init] Loading sherpa-onnx VITS aishell3 (4 threads)...", flush=True)
@@ -41,6 +67,33 @@ def build_tts(sherpa_root, *, live: bool = False):
         num_threads=4,
         default_sid=21,
     )
+
+
+def warm_faq(config: RuntimeConfig, questions: list[str]) -> None:
+    """静默预合成指定标准答案，无需打开声卡或启动对话模型。"""
+    from qa.local_qa import DEFAULT_FAQ, load_faq_csv
+    from tts.wav_cache import WavCachedTTS
+
+    answers = {q: a for q, a, _ in load_faq_csv(DEFAULT_FAQ)}
+    missing = set(questions) - answers.keys()
+    if not questions or missing:
+        raise ValueError(f"请通过 --question 指定 FAQ 里的原始问题，未找到 {sorted(missing)}")
+    tts = build_tts(Path.home() / "models/sherpa", live=True, config=config,
+                    faq_answers=answers.values())
+    if not isinstance(tts, WavCachedTTS):
+        raise RuntimeError("预热需要 Matcha-Baker 和 qa.polish=false")
+    for question in dict.fromkeys(questions):
+        sentences = _faq_sentences(answers[question], config)
+        first_ms = None
+        start = time.perf_counter()
+        for sentence in sentences:
+            for chunk in tts.synth(sentence):
+                if first_ms is None and len(chunk):
+                    first_ms = (time.perf_counter() - start) * 1000
+            if not tts.cache_path(sentence).is_file():
+                raise RuntimeError(f"未能缓存句段：{sentence}")
+        print(f"[FAQ] {question}  {len(sentences)} 句  首块 {first_ms:.1f} ms  "
+              f"总耗时 {time.perf_counter()-start:.2f} s", flush=True)
 
 
 def build_dialogue(config: RuntimeConfig, resources: ExitStack | None = None):
@@ -106,7 +159,7 @@ def build_models(config: RuntimeConfig | None = None, *, live: bool = False,
 
     dialogue = build_dialogue(config, resources)
 
-    tts = build_tts(sherpa_root, live=live)
+    tts = build_tts(sherpa_root, live=live, config=config, faq_answers=qa.answers)
     print(f"[Init] All 5 offline models ready in {time.perf_counter() - t0:.2f} s!", flush=True)
     return vad, asr, router, qa, dialogue, tts
 
@@ -219,11 +272,11 @@ def live_options(config, qa, dialogue):
     return options
 
 
-def run_live(config: RuntimeConfig | None = None) -> None:
+def run_live(config: RuntimeConfig | None = None, *, dashboard_port: int = 8765) -> None:
     config = config or load_config()
     with ExitStack() as resources:
         models = build_models(config, live=True, resources=resources)
-        _run_live(config, models)
+        _run_live(config, models, dashboard_port=dashboard_port)
 
 
 def _warmup_live_aec(mic, player, tts, vad, asr, kws, logger) -> None:
@@ -265,33 +318,75 @@ def _make_wakeup_chime(sample_rate: int):
     return np.concatenate([tone1, tone2]).astype(np.float32)
 
 
-def _run_live(config, models) -> None:
+def _prepare_hot_switch(config: RuntimeConfig, options: dict) -> None:
+    """预加载另一模式所需轻量组件，支持大屏/快捷键 0 延迟热切 single ↔ multi。"""
+    from asr.backchannel import RuleBackchannelFilter
+    from qa.kws import WakeWordSpotter
+
+    duplex = config.duplex_options
+    if options.get("backchannel_filter") is None:
+        options["backchannel_filter"] = RuleBackchannelFilter(max_ms=duplex["backchannel_max_ms"])
+    if options.get("kws") is None:
+        kws_dir = Path(os.environ.get("QA_KWS_MODEL_DIR", "~/models/kws")).expanduser()
+        kw_file = Path(__file__).resolve().parent / "qa" / "data" / "wakeword.txt"
+        if kws_dir.is_dir() and kw_file.is_file():
+            try:
+                options["kws"] = WakeWordSpotter(
+                    kws_dir,
+                    kw_file,
+                    threads=1,
+                    accepted_words={"你好小派", "小派小派"},
+                )
+            except Exception as exc:
+                warnings.warn(f"KWS preload skipped (multi hot-switch disabled): {exc}", stacklevel=2)
+
+
+def _run_live(config, models, *, dashboard_port: int = 8765) -> None:
     from asr.sherpa_asr import SoundDeviceMic
+    from core.demo_dashboard import DemoDashboardServer
     from tts.sherpa_tts import SoundDevicePlayer
 
     vad, asr, router, qa, dialogue, tts = models
     options = live_options(config, qa, dialogue)
+    _prepare_hot_switch(config, options)
     log_path = str(config.log_dir / f"pi_live_{int(time.time())}.jsonl")
     logger = EventLogger(log_path=log_path, echo=True)
+    dashboard: DemoDashboardServer | None = None
     try:
+        # 开麦前完成提示音合成，问候语结束后即可接收用户的第一句话。
+        filler_chunks = [chunk for chunk in tts.synth("嗯，让我想想") if len(chunk)]
         with ExitStack() as devices:
             mic = SoundDeviceMic()
             devices.callback(mic.close)
             player = SoundDevicePlayer(sample_rate=tts.sample_rate)
             devices.callback(player.close)
             _warmup_live_aec(mic, player, tts, vad, asr, options.get("kws"), logger)
-            if options.get("idle_wakeup"):
+            if options.get("kws") is not None:
                 chime = _make_wakeup_chime(tts.sample_rate)
                 options["on_wakeup"] = lambda _kw: player.play(chime, sentence_id=0, sentence_text="")
-            filler_chunks = [chunk for chunk in tts.synth("嗯，让我想想") if len(chunk)]
             if filler_chunks:
                 import numpy as np
                 filler_audio = np.concatenate(filler_chunks).astype(np.float32)
-                options["on_chat_thinking"] = lambda: player.play(filler_audio, sentence_id=0, sentence_text="")
+                options["on_chat_thinking"] = lambda: player.play(filler_audio, sentence_id=None, sentence_text="")
             engine = VoiceAssistantEngine(
                 mic=mic, vad=vad, asr=asr, router=router, qa=qa, dialogue=dialogue,
                 tts=tts, player=player, logger=logger, **options,
             )
+            if dashboard_port > 0:
+                dashboard = DemoDashboardServer(
+                    logger,
+                    set_mode=engine.set_mode,
+                    clear_history=engine.clear_history,
+                    initial_mode=engine.mode,
+                    initial_state=engine.state.value,
+                    can_switch_mode=engine.kws is not None,
+                    port=dashboard_port,
+                )
+                url = dashboard.start()
+                print(
+                    f"\n>>> [DASHBOARD] 实时大屏已启动：{url}（浏览器打开即可投屏，点击按钮或按 M 键秒切 single ↔ multi）",
+                    flush=True,
+                )
             instruction = "请说“你好小派”或“小派小派”唤醒" if options.get("idle_wakeup") else "请对着麦克风说话"
             print(f"\n>>> [LIVE MODE] {instruction}（Ctrl+C 退出）...", flush=True)
             devices.pop_all()  # engine.run() owns and closes both streams.
@@ -299,17 +394,28 @@ def _run_live(config, models) -> None:
     except KeyboardInterrupt:
         print("\n>>> Exiting live mode...")
     finally:
+        if dashboard is not None:
+            dashboard.close()
         logger.close()
         analyze_jsonl(log_path)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Raspberry Pi 4 100% Offline Full-Duplex Voice Assistant")
-    parser.add_argument("--mode", choices=["demo_bargein", "live"], default="demo_bargein")
+    parser.add_argument("--mode", choices=["demo_bargein", "live", "warm_faq"], default="demo_bargein")
+    parser.add_argument("--question", action="append", default=[], help="FAQ 原题，可重复，用于静默预热")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH, help="Runtime YAML file")
+    parser.add_argument(
+        "--dashboard-port",
+        type=int,
+        default=8765,
+        help="Live demo web dashboard port (default: 8765, set 0 to disable)",
+    )
     args = parser.parse_args()
     config = load_config(args.config)
     if args.mode == "live":
-        run_live(config)
+        run_live(config, dashboard_port=args.dashboard_port)
+    elif args.mode == "warm_faq":
+        warm_faq(config, args.question)
     else:
         run_demo_bargein(config)

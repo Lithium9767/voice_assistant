@@ -1,9 +1,9 @@
 {
-  "faq_total": 316,
+  "faq_total": 422,
   "faq_categories": {
+    "图书馆": 39,
     "教务选课": 25,
     "学籍毕业": 25,
-    "图书馆": 25,
     "宿舍后勤": 25,
     "保研升学": 25,
     "实习就业": 25,
@@ -13,11 +13,21 @@
     "科研竞赛": 25,
     "校园信息化": 24,
     "奖助学金": 24,
+    "校园设施": 18,
+    "自习室": 13,
     "校园卡": 12,
-    "演示与常识": 6
+    "校园景点": 12,
+    "学生宿舍及设施": 11,
+    "电脑与上网": 11,
+    "公共交通": 9,
+    "卡片证件": 9,
+    "演示与常识": 6,
+    "食堂与餐饮店": 4,
+    "天大校园": 4,
+    "快递": 1
   },
-  "faq_avg_question_chars": 8.5,
-  "faq_avg_answer_chars": 27.4,
+  "faq_avg_question_chars": 9.5,
+  "faq_avg_answer_chars": 35.8,
   "qa_eval_total": 90,
   "qa_eval_answerable": 60,
   "qa_eval_ood": 30,
@@ -39,5 +49,5 @@
   "route_dev_test_overlap": 0,
   "dev_test_query_overlap": 0,
   "dev_test_gold_overlap": 0,
-  "coverage": "19.0% 的 FAQ 被测试集用作 gold"
+  "coverage": "14.2% 的 FAQ 被测试集用作 gold"
 }

@@ -66,7 +66,7 @@ class SpeechEntryPointTests(unittest.TestCase):
         self.assertNotIn("backchannel_filter", options)
         self.assertNotIn("qa_reply_stream", options)
 
-    def test_live_synthesizers_use_four_threads(self):
+    def test_live_matcha_uses_three_threads_and_vits_keeps_four(self):
         speech = Mock()
         speech.SherpaMatchaTTS.MODEL_FILES = ("model.onnx",)
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"tts.sherpa_tts": speech}):
@@ -77,7 +77,7 @@ class SpeechEntryPointTests(unittest.TestCase):
             matcha_dir.mkdir()
             (matcha_dir / "model.onnx").touch()
             app.build_tts(root, live=True)
-            self.assertEqual(speech.SherpaMatchaTTS.call_args.kwargs["num_threads"], 4)
+            self.assertEqual(speech.SherpaMatchaTTS.call_args.kwargs["num_threads"], 3)
             speech.SherpaMatchaTTS.return_value.warmup.assert_called_once_with()
 
     def test_warmup_drains_real_mic_queue_after_playback_and_resets_detectors(self):
@@ -197,7 +197,8 @@ class SpeechEntryPointTests(unittest.TestCase):
 
     def test_semantic_trigger_logs_the_text_and_speech_duration_at_decision(self):
         cases = (
-            (4000, 6, "non_backchannel", "先去加油站", 100),
+            # 5 帧触发压低，在下一帧判定识别结果。
+            (4000, 6, "non_backchannel", "先去加油站", 120),
             (1500, 43, "max_ms_timeout", "", 860),
         )
         for amplitude, frames, sub_reason, text, duration in cases:

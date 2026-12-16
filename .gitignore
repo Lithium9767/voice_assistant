@@ -28,6 +28,9 @@ outputs/
 !qa/data/*.csv
 !qa/data/src/*.csv
 !qa/data/faq_emb.npy
+# Keep unreviewed wiki exports local. Reviewed questions live in qa/data/src/.
+qa/data/peiyang_wiki_faq*.csv
+qa/data/peiyang_hotwords_suggested.txt
 !qa/results/*.csv
 !qa/results/**/*.csv
 !asr/results/*.csv

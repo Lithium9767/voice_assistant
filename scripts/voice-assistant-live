@@ -1,18 +1,38 @@
 #!/bin/sh
 set -eu
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+
+wait_for_aec() {
+    attempt=0
+    while [ "$attempt" -lt 30 ]; do
+        if pw-link -o | grep -q '^voice_assistant_aec:' && pw-link -i | grep -q '^voice_assistant_speaker:'; then
+            return 0
+        fi
+        sleep 0.1
+        attempt=$((attempt + 1))
+    done
+    return 1
+}
+
+pw-metadata -n settings 0 clock.force-quantum 960 >/dev/null
+systemctl --user start voice-assistant-aec.service
+if ! wait_for_aec; then
+    systemctl --user restart voice-assistant-aec.service
+    wait_for_aec || { echo 'AEC input or output unavailable' >&2; exit 1; }
+fi
+
 if command -v amixer >/dev/null 2>&1; then
     for ch in 1 2 3 4 5 6; do
-        amixer -c seeed8micvoicec sset "ADC${ch} PGA gain" 24 >/dev/null 2>&1 || true
+        amixer -c seeed8micvoicec sset "ADC${ch} PGA gain" 18 >/dev/null || echo "ADC$ch gain unchanged" >&2
     done
 fi
-systemctl --user start voice-assistant-aec.service
-if ! pw-link -o | grep -q '^voice_assistant_aec:' || ! pw-link -i | grep -q '^voice_assistant_speaker:'; then
-    systemctl --user restart voice-assistant-aec.service
-fi
+
 if command -v wpctl >/dev/null 2>&1; then
-    SPK_ID=$(wpctl status | grep -oE '[0-9]+\. voice_assistant_speaker' | head -n1 | cut -d. -f1 || true)
+    SPK_ID=$(wpctl status -n | awk '$0 ~ /[0-9]+\. voice_assistant_speaker([[:space:]]|$)/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+\.$/) {gsub(/\./,"",$i); print $i; exit}}')
     if [ -n "${SPK_ID:-}" ]; then
-        wpctl set-volume "$SPK_ID" 0.60 >/dev/null 2>&1 || true
+        wpctl set-volume "$SPK_ID" 0.58
     fi
 fi
-exec pi64 env PULSE_SOURCE=voice_assistant_aec PULSE_SINK=voice_assistant_speaker bash -c 'cd /home/pi/voice_assistant && exec python3 run_pi_offline.py --mode live "$@"' voice-assistant-live "$@"
+
+exec taskset -c 1,2,3 nice -n 5 pi64 env PULSE_SOURCE=voice_assistant_aec PULSE_SINK=voice_assistant_speaker bash -c 'cd /home/pi/voice_assistant && exec python3 run_pi_offline.py --mode live "$@"' voice-assistant-live "$@"

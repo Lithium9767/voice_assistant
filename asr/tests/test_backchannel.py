@@ -80,6 +80,21 @@ class TestRuleBackchannelFilter(unittest.TestCase):
         self.assertEqual(self.filt.classify("", 200.0), "undecided")
         self.assertEqual(self.filt.classify("，。 ", 300.0), "undecided")
 
+    def test_isolated_partial_waits_for_more_text_or_speech_limit(self):
+        filt = RuleBackchannelFilter(max_ms=850)
+        for ms in (240, 260, 840):
+            self.assertEqual(filt.classify("你", ms), "undecided")
+        self.assertEqual(filt.classify("你。", 260), "undecided")
+        self.assertEqual(filt.classify("你先", 320), "barge_in")
+        self.assertEqual(filt.classify("你先别说了", 480), "barge_in")
+        self.assertEqual(filt.classify("你", 850), "barge_in")
+
+    def test_single_word_commands_and_backchannels_still_decide_immediately(self):
+        for word in ("停", "等", "别"):
+            self.assertEqual(self.filt.classify(word, 100), "barge_in")
+        for word in ("嗯", "好", "对", "恩"):
+            self.assertEqual(self.filt.classify(word, 100), "backchannel")
+
     def test_engine_integration_single_mode_backchannel_and_bargein(self):
         sil = np.zeros(FRAME_SAMPLES, dtype=np.int16)
         u1 = np.full(FRAME_SAMPLES, 2000, dtype=np.int16)

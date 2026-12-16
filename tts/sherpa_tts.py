@@ -134,6 +134,8 @@ class SoundDevicePlayer(Player):
         self.device = device
         self._q: queue.Queue = queue.Queue()
         self._cb: Optional[Callable[[int, str], None]] = None
+        # 新一轮 play 会清除 flush 事件，已经出队的旧音仍需按代次作废。
+        self._gen = 0
         self._flush_event = threading.Event()
         self._stop_event = threading.Event()
         self._idle_event = threading.Event()
@@ -160,30 +162,32 @@ class SoundDevicePlayer(Player):
         self._cb = cb
 
     def play(self, chunk: np.ndarray, sentence_id: int | None = None, sentence_text: str = "") -> None:
-        self._idle_event.clear()
-        self._flush_event.clear()
         audio = chunk.astype(np.float32, copy=False).reshape(-1)
-        if sentence_id is not None:
-            with self._state_lock:
+        with self._state_lock:
+            self._idle_event.clear()
+            self._flush_event.clear()
+            if sentence_id is not None:
                 self._sentence_totals[sentence_id] = self._sentence_totals.get(sentence_id, 0) + len(audio)
-        self._q.put(("chunk", audio, sentence_id, sentence_text))
+            self._q.put(("chunk", audio, sentence_id, sentence_text, self._gen))
 
     def mark_sentence_end(self, sentence_id: int, sentence_text: str) -> None:
-        self._idle_event.clear()
-        self._q.put(("end", None, sentence_id, sentence_text))
+        with self._state_lock:
+            self._idle_event.clear()
+            self._q.put(("end", None, sentence_id, sentence_text, self._gen))
 
     def flush(self) -> None:
-        self._flush_event.set()
-        while True:
-            try:
-                self._q.get_nowait()
-            except queue.Empty:
-                break
         with self._state_lock:
+            self._gen += 1
+            self._flush_event.set()
+            while True:
+                try:
+                    self._q.get_nowait()
+                except queue.Empty:
+                    break
             self._sentence_totals.clear()
             self._sentence_played.clear()
             self._current_sentence = (None, "")
-        self._idle_event.set()
+            self._idle_event.set()
 
     def set_gain(self, gain: float) -> None:
         with self._state_lock:
@@ -205,51 +209,64 @@ class SoundDevicePlayer(Player):
     def close(self) -> None:
         self._stop_event.set()
         self.flush()
-        self._q.put(("quit", None, None, ""))
+        self._q.put(("quit", None, None, "", self._gen))
         self._thread.join(timeout=2.0)
         self._stream.stop()
         self._stream.close()
 
     def _loop(self) -> None:
+        blocksize = max(1, int(self.sample_rate * 0.02))
         while not self._stop_event.is_set():
             try:
-                kind, payload, sid, stext = self._q.get(timeout=0.05)
+                kind, payload, sid, stext, item_gen = self._q.get(timeout=0.05)
             except queue.Empty:
-                if self._q.empty():
-                    self._idle_event.set()
+                with self._state_lock:
+                    if self._q.empty():
+                        self._idle_event.set()
                 continue
             if kind == "quit":
                 break
             if kind == "chunk":
-                if self._flush_event.is_set():
-                    continue
                 with self._state_lock:
+                    if item_gen != self._gen:
+                        continue
                     self._current_sentence = (sid, stext)
-                blocksize = max(1, int(self.sample_rate * 0.02))
                 for start in range(0, len(payload), blocksize):
-                    if self._flush_event.is_set() or self._stop_event.is_set():
-                        break
                     block = payload[start : start + blocksize]
                     with self._state_lock:
+                        if item_gen != self._gen or self._stop_event.is_set():
+                            break
                         gain_start = self._gain
                         gain_end = self._target_gain
                         ramp = self._gain_ramp_samples
-                        self._gain = gain_start + (gain_end - gain_start) * min(len(block) / ramp, 1.0)
                     if abs(gain_end - gain_start) > 1e-6:
                         positions = np.arange(1, len(block) + 1, dtype=np.float32)
                         gains = gain_start + (gain_end - gain_start) * np.minimum(positions / ramp, 1.0)
                         block = block * gains
                     else:
                         block = block * gain_end
+                    with self._state_lock:
+                        if item_gen != self._gen:
+                            break
+                        self._gain = gain_start + (gain_end - gain_start) * min(len(block) / ramp, 1.0)
+                    # 设备写入可能阻塞，不能让 flush 等待；写回进度前重新核对代次。
                     self._stream.write(block.reshape(-1, 1))
                     if sid is not None:
                         with self._state_lock:
+                            if item_gen != self._gen:
+                                break
                             self._sentence_played[sid] = self._sentence_played.get(sid, 0) + len(block)
             elif kind == "end":
-                if not self._flush_event.is_set() and self._cb is not None:
-                    self._cb(sid, stext)
-                if self._q.empty():
-                    self._idle_event.set()
+                with self._state_lock:
+                    if item_gen != self._gen:
+                        continue
+                    callback = None if self._flush_event.is_set() else self._cb
+                # 引擎持锁时也会入队，回调时不能反向持有播放器锁。
+                if callback is not None:
+                    callback(sid, stext)
+                with self._state_lock:
+                    if item_gen == self._gen and self._q.empty():
+                        self._idle_event.set()
 
 
 class OfflineRecordingPlayer(Player):

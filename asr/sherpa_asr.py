@@ -376,10 +376,16 @@ class SoundDeviceMic(AudioSource):
         def _cb(indata, frames, time_info, status):
             if self._closed:
                 return
+            frame = indata[:, 0].copy()
             try:
-                self._q.put_nowait(indata[:, 0].copy())
+                self._q.put_nowait(frame)
             except queue.Full:
-                pass
+                # Only this callback produces frames. Prefer current speech over stale audio.
+                try:
+                    self._q.get_nowait()
+                except queue.Empty:
+                    pass  # The consumer has already drained the backlog.
+                self._q.put_nowait(frame)
 
         self._stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
