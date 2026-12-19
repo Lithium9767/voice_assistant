@@ -1,0 +1,8 @@
+{
+  "duration_sec": 600.0,
+  "false_alarms": 0,
+  "fa_per_hour": 0.0,
+  "median_rms_dbfs": -52.1,
+  "active_speech_pct": 60.5,
+  "events": []
+}

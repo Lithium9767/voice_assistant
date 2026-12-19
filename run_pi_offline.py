@@ -139,13 +139,18 @@ def build_models(config: RuntimeConfig | None = None, *, live: bool = False,
         num_threads=1,
     )
 
-    print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-14M (2 threads)...", flush=True)
+    asr_dir = os.path.join(sherpa_root, "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30")
+    if os.path.isdir(asr_dir):
+        print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-int8-2025-06-30 (2 threads)...", flush=True)
+    else:
+        asr_dir = os.path.join(sherpa_root, "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23")
+        print("[Init] Loading sherpa-onnx Streaming Zipformer-zh-14M (2 threads)...", flush=True)
     hotwords_file = config.hotwords_file
     if hotwords_file is not None and not hotwords_file.is_file():
         warnings.warn(f"Hotword file missing: {hotwords_file}. Continuing without hotwords.", stacklevel=2)
         hotwords_file = None
     asr = SherpaStreamingASR(
-        os.path.join(sherpa_root, "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23"),
+        asr_dir,
         num_threads=2,
         hotwords_file=str(hotwords_file) if hotwords_file else "",
     )
